@@ -41,7 +41,7 @@ class _EditHabitModalState extends ConsumerState<EditHabitModal> {
   void _save() {
     _run(
       (service) => service.updateHabit(
-        widget.habit,
+        habitId: widget.habit.id,
         name: _nameController.text.trim(),
         frequencyType: _frequencyType,
         frequencyCount: _frequencyType == 'daily' ? 1 : _weeklyCount,

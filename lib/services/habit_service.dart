@@ -49,21 +49,18 @@ class HabitService {
     });
   }
 
-  /// Update an existing habit. A new frequency starts health again at 100%,
-  /// because the old days had a different target.
-  Future<void> updateHabit(
-    Habit habit, {
+  /// Update an existing habit. A new frequency also applies to the old days,
+  /// so health changes at once.
+  Future<void> updateHabit({
+    required String habitId,
     required String name,
     required String frequencyType,
     required int frequencyCount,
   }) {
-    final isNewFrequency = frequencyType != habit.frequencyType ||
-        frequencyCount != habit.frequencyCount;
-    return _habitsCollection.doc(habit.id).update({
+    return _habitsCollection.doc(habitId).update({
       'name': name,
       'frequency_type': frequencyType,
       'frequency_count': frequencyCount,
-      if (isNewFrequency) 'health_reset_at': Timestamp.now(),
       'updated_at': FieldValue.serverTimestamp(),
     });
   }

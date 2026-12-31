@@ -113,8 +113,8 @@ flutter test                       # Unit tests
 
 - **Decay model**: Start 100%, accelerating decay on misses, inverse recovery on logs
 - **Today is never a miss** (Kyle, 2026-12-31): Health stays the same until a day is over without a log
-- **Rest days** (proposed by Claude, 2026-12-31): A weekly habit has 7 - target rest days each week. Only an unlogged day beyond them is a miss. Each log up to the target adds health at once
-- **New frequency** (proposed by Claude, 2026-12-31): Health starts again at 100%, because the old days had a different target
+- **Rest days**: A weekly habit has 7 - target rest days each week. Only an unlogged day beyond them is a miss. v1 had the same weekly target, but it took health on Saturday and for a slow start of the week. Proposed by Claude, 2026-12-31: take health on the day of the miss, and add health for each log up to the target
+- **New frequency** (Kyle, 2026-12-31): Health is calculated again with the new target, also for the old days. It does not start again at 100%
 - **No overflow**: Health stops at 100%. Extra logs do not count
 - **Day boundary**: 2am local time
 - **Week start**: Sunday. Rest days start again, health continues

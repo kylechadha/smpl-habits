@@ -330,6 +330,15 @@ void main() {
       expect(calculateHealth(habit, logs, today: DateTime(2026, 3, 1)), 100.0);
     });
 
+    test('a new frequency also applies to the old days', () {
+      // 5 logs in each week. The other 2 days are misses for a daily habit
+      final today = DateTime(2026, 3, 1);
+      final logs = _baselineLogs('test', today, count: 5);
+      expect(calculateHealth(weeklyHabit(count: 5), logs, today: today), 100.0);
+      expect(calculateHealth(weeklyHabit(count: 3), logs, today: today), 100.0);
+      expect(calculateHealth(dailyHabit(), logs, today: today), lessThan(100.0));
+    });
+
     test('a daily habit misses the day of a clock change too', () {
       // March 8, 2026 has 23 hours in the US
       final logs = logsForDays('test-daily', DateTime(2026, 2, 1), 60)
