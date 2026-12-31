@@ -1,7 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/habit.dart';
 import '../providers/habits_provider.dart';
+import '../providers/logs_provider.dart';
+import '../services/habit_service.dart';
+import '../theme.dart';
+import 'confirm_dialog.dart';
 import 'habit_form_fields.dart';
 
 /// Bottom sheet modal for editing an existing habit
@@ -15,22 +19,10 @@ class EditHabitModal extends ConsumerStatefulWidget {
 }
 
 class _EditHabitModalState extends ConsumerState<EditHabitModal> {
-  late TextEditingController _nameController;
-  late String _frequencyType;
-  late int _weeklyCount;
-  bool _isLoading = false;
-
-  bool get _canSave =>
-      _nameController.text.trim().isNotEmpty &&
-      _nameController.text.length <= 50;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController = TextEditingController(text: widget.habit.name);
-    _frequencyType = widget.habit.frequencyType;
-    _weeklyCount = widget.habit.isDaily ? 3 : widget.habit.frequencyCount;
-  }
+  late final _nameController = TextEditingController(text: widget.habit.name);
+  late String _frequencyType = widget.habit.frequencyType;
+  late int _weeklyCount =
+      widget.habit.isDaily ? 5 : widget.habit.frequencyCount;
 
   @override
   void dispose() {
@@ -38,293 +30,119 @@ class _EditHabitModalState extends ConsumerState<EditHabitModal> {
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if (!_canSave) return;
+  /// Start a write and close the sheet. The write finishes in the background.
+  void _run(Future<void> Function(HabitService) write, String failure) {
+    final service = ref.read(habitServiceProvider);
+    if (service == null) return;
+    reportFailure(context, write(service), failure);
+    Navigator.of(context).pop();
+  }
 
-    setState(() => _isLoading = true);
-
-    try {
-      final habitService = ref.read(habitServiceProvider);
-      if (habitService == null) return;
-
-      await habitService.updateHabit(
-        habitId: widget.habit.id,
+  void _save() {
+    _run(
+      (service) => service.updateHabit(
+        widget.habit,
         name: _nameController.text.trim(),
         frequencyType: _frequencyType,
         frequencyCount: _frequencyType == 'daily' ? 1 : _weeklyCount,
-      );
-
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to update habit')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
-  }
-
-  Future<void> _confirmResetScore() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Text(
-          'Reset score?',
-          style: TextStyle(fontFamily: 'Inter',
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF1A1A2E),
-          ),
-        ),
-        content: Text(
-          'Health will reset to 100%. Your log history will be kept.',
-          style: TextStyle(fontFamily: 'Inter',
-            fontSize: 15,
-            color: const Color(0xFF6B7280),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(
-              'Cancel',
-              style: TextStyle(fontFamily: 'Inter',
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF6B7280),
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              'Reset',
-              style: TextStyle(fontFamily: 'Inter',
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFFF59E0B),
-              ),
-            ),
-          ),
-        ],
       ),
+      'Could not update the habit',
     );
-
-    if (confirmed == true && mounted) {
-      try {
-        final habitService = ref.read(habitServiceProvider);
-        await habitService?.resetHealth(widget.habit.id);
-        if (mounted) Navigator.of(context).pop();
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to reset score')),
-          );
-        }
-      }
-    }
   }
 
-  Future<void> _togglePause() async {
-    try {
-      final newPaused = !widget.habit.isPaused;
-      final habitService = ref.read(habitServiceProvider);
-      await habitService?.togglePause(widget.habit.id, isPaused: newPaused);
-      if (mounted) Navigator.of(context).pop();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to ${widget.habit.isPaused ? "resume" : "pause"} habit')),
-        );
-      }
-    }
+  void _togglePause() {
+    _run(
+      (service) =>
+          service.setPaused(widget.habit.id, isPaused: !widget.habit.isPaused),
+      'Could not change the pause',
+    );
+  }
+
+  Future<void> _confirmReset() async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Reset score?',
+      message: 'Health will reset to 100%. Your log history will be kept.',
+      action: 'Reset',
+      actionColor: AppColors.yellow,
+    );
+    if (!confirmed || !mounted) return;
+    _run(
+      (service) => service.resetHealth(widget.habit.id),
+      'Could not reset the score',
+    );
   }
 
   Future<void> _confirmDelete() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Text(
-          'Delete habit?',
-          style: TextStyle(fontFamily: 'Inter',
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF1A1A2E),
-          ),
-        ),
-        content: Text(
+    final confirmed = await confirmAction(
+      context,
+      title: 'Delete habit?',
+      message:
           'This will permanently delete "${widget.habit.name}" and all its logs. This cannot be undone.',
-          style: TextStyle(fontFamily: 'Inter',
-            fontSize: 15,
-            color: const Color(0xFF6B7280),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(
-              'Cancel',
-              style: TextStyle(fontFamily: 'Inter',
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF6B7280),
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(
-              'Delete',
-              style: TextStyle(fontFamily: 'Inter',
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFFEF4444),
-              ),
-            ),
-          ),
-        ],
-      ),
+      action: 'Delete',
+      actionColor: AppColors.red,
     );
-
-    if (confirmed == true && mounted) {
-      await _delete();
-    }
-  }
-
-  Future<void> _delete() async {
-    setState(() => _isLoading = true);
-
-    try {
-      final habitService = ref.read(habitServiceProvider);
-      if (habitService == null) return;
-
-      await habitService.deleteHabit(widget.habit.id);
-
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to delete habit')),
-        );
-        setState(() => _isLoading = false);
-      }
-    }
+    if (!confirmed || !mounted) return;
+    final logs = ref.read(habitLogsProvider(widget.habit.id));
+    _run(
+      (service) =>
+          service.deleteHabit(widget.habit.id, logs.map((log) => log.id)),
+      'Could not delete the habit',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 12,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              buildDragHandle(),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Edit habit',
-                    style: TextStyle(fontFamily: 'Inter',
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF1A1A2E),
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        onPressed: _isLoading ? null : _togglePause,
-                        tooltip: widget.habit.isPaused ? 'Resume' : 'Pause',
-                        icon: Icon(
-                          widget.habit.isPaused ? Icons.play_circle_outline : Icons.pause_circle_outline,
-                          color: const Color(0xFF6B7280),
-                          size: 24,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _isLoading ? null : _confirmResetScore,
-                        tooltip: 'Reset score',
-                        icon: const Icon(
-                          Icons.restart_alt,
-                          color: Color(0xFFF59E0B),
-                          size: 24,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _isLoading ? null : _confirmDelete,
-                        tooltip: 'Delete',
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: Color(0xFFEF4444),
-                          size: 24,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              buildFieldLabel('NAME'),
-              const SizedBox(height: 8),
-              buildNameInput(
-                controller: _nameController,
-                onChanged: () => setState(() {}),
-              ),
-              const SizedBox(height: 24),
-              buildFieldLabel('FREQUENCY'),
-              const SizedBox(height: 8),
-              buildFrequencyToggle(
-                selectedType: _frequencyType,
-                onChanged: (value) => setState(() => _frequencyType = value),
-              ),
-              if (_frequencyType == 'weekly') ...[
-                const SizedBox(height: 16),
-                buildWeeklyPicker(
-                  selectedCount: _weeklyCount,
-                  onChanged: (count) => setState(() => _weeklyCount = count),
+    final colors = AppColors.of(context);
+    final isPaused = widget.habit.isPaused;
+
+    return HabitSheet(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Edit habit',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: colors.text,
                 ),
-              ],
-              const SizedBox(height: 32),
-              buildSaveButton(
-                label: 'Save changes',
-                canSave: _canSave,
-                isLoading: _isLoading,
-                onPressed: _save,
               ),
-            ],
-          ),
+            ),
+            IconButton(
+              onPressed: _togglePause,
+              tooltip: isPaused ? 'Resume' : 'Pause',
+              icon: Icon(
+                isPaused
+                    ? Icons.play_circle_outline
+                    : Icons.pause_circle_outline,
+                color: colors.textSecondary,
+              ),
+            ),
+            IconButton(
+              onPressed: _confirmReset,
+              tooltip: 'Reset score',
+              icon: const Icon(Icons.restart_alt, color: AppColors.yellow),
+            ),
+            IconButton(
+              onPressed: _confirmDelete,
+              tooltip: 'Delete',
+              icon: const Icon(Icons.delete_outline, color: AppColors.red),
+            ),
+          ],
         ),
-      ),
+        const SizedBox(height: 24),
+        HabitForm(
+          nameController: _nameController,
+          frequencyType: _frequencyType,
+          weeklyCount: _weeklyCount,
+          onTypeChanged: (type) => setState(() => _frequencyType = type),
+          onCountChanged: (count) => setState(() => _weeklyCount = count),
+          saveLabel: 'Save changes',
+          onSave: _save,
+        ),
+      ],
     );
   }
 }

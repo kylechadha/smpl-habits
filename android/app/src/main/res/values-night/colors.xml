@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same palette as lib/theme.dart -->
+<resources>
+    <color name="widget_background">#1C1C2C</color>
+    <color name="widget_text">#F3F4F6</color>
+    <color name="widget_text_secondary">#A9AEBB</color>
+    <color name="widget_track">#2F2F46</color>
+    <color name="widget_check_border">#5A5A78</color>
+</resources>

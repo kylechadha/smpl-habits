@@ -3,7 +3,7 @@
 Android habit tracker app built with Flutter + Firebase.
 
 ## Project Status
-- **Phase**: v1 complete, in daily use
+- **Phase**: v2 (offline logging, rest days, home screen widgets, dark mode)
 
 ## Tech Stack
 
@@ -11,7 +11,8 @@ Android habit tracker app built with Flutter + Firebase.
 - **Auth**: Google Sign-In via Firebase Auth
 - **Database**: Cloud Firestore (offline-first, real-time sync)
 - **State**: Riverpod (StreamProviders for reactive UI)
-- **UI**: Google Fonts (Inter), Material 3
+- **UI**: Inter font, Material 3 (`material_ui` package)
+- **Widgets**: Kotlin with RemoteViews, Android 12+
 
 ## Project Structure
 
@@ -19,13 +20,17 @@ Android habit tracker app built with Flutter + Firebase.
 lib/
 ├── main.dart                    # Entry point
 ├── app.dart                     # Auth routing (sign-in vs home)
-├── firebase_options.dart        # Firebase config (gitignored)
+├── theme.dart                   # Light and dark colors
 ├── models/                      # Habit, Log data classes
-├── services/                    # Firestore CRUD (habit_service, log_service)
-├── providers/                   # Riverpod providers (auth, habits, logs, health)
-├── utils/                       # Decay algorithm, date helpers
+├── services/                    # Firestore streams and writes (habit_service, log_service)
+├── providers/                   # Riverpod providers (auth, day, habits, logs, health)
+├── utils/                       # Health algorithm, date helpers
 ├── screens/                     # sign_in_screen, home_screen
 └── widgets/                     # habit_row, modals, backfill drawer, form fields
+
+android/app/src/main/kotlin/.../widget/   # Home screen widgets
+integration_test/                # Offline test and demo app, with local Firebase emulators
+test/fixtures/health_cases.tsv   # Health cases that the Dart and Kotlin tests share
 
 docs/
 ├── 01-process.md                # How we work
@@ -33,7 +38,7 @@ docs/
 ├── 03-design-guide.md           # Visual design spec
 ├── 04-system-design.md          # Architecture + phases
 ├── 05-future.md                 # Deferred features (v2+)
-├── 06-testing-unit.md           # Unit test strategy
+├── 06-testing-unit.md           # Automated tests
 ├── 07-testing-manual.md         # Manual test checklist
 ├── backlog.md                   # Task tracking
 └── mockups/                     # HTML design mockups
@@ -41,9 +46,10 @@ docs/
 
 ## Key Files
 
-- `lib/utils/decay.dart` - Health decay algorithm (core game mechanic)
+- `lib/utils/decay.dart` - Health algorithm (core game mechanic). `widget/Health.kt` is a Kotlin copy. Change both
 - `lib/widgets/habit_row_wrapper.dart` - Data-fetching wrapper for presentational HabitRow
 - `lib/widgets/habit_form_fields.dart` - Shared form widgets for add/edit modals
+- `android/app/google-services.json` - The only Firebase config (gitignored). Get it from the Firebase console or `firebase apps:sdkconfig ANDROID`
 - `firestore.rules` - User-scoped security rules
 
 ## Development
@@ -54,16 +60,21 @@ flutter run                        # Run on connected device/emulator
 flutter build apk --debug         # Debug APK
 flutter build apk --release       # Release APK
 flutter analyze                    # Lint check
+flutter test                       # Unit tests
+(cd android && ./gradlew :app:testDebugUnitTest)   # Kotlin health tests
 ```
 
 ### Emulator
-- AVD: `smpl_tracker_test` (Pixel 7, API 34, google_apis_playstore ARM64)
-- Boot: `emulator -avd smpl_tracker_test -no-audio`
+- AVD: `smpl_tracker_test` (Pixel 7, API 36.1, google_apis_playstore, x86_64 on the Intel laptop)
+- Boot: `~/Library/Android/sdk/emulator/emulator -avd smpl_tracker_test -no-audio`
+- App with sample data and no Google account: see `docs/06-testing-unit.md`
 - Firebase project: `smpl-tracker` (under kylechadha@gmail.com)
 
 ### Device Install
 - Prefer wireless ADB: `adb tcpip 5555 && adb connect <phone-ip>:5555`
-- Install: `adb install build/app/outputs/flutter-apk/app-release.apk`
+- Install: `adb install -r build/app/outputs/flutter-apk/app-release.apk`. Never uninstall first: logs that are not synced yet are only on the phone
+- Run `adb usb` after the install. It closes the network debug port
+- The APK must have the same debug key as the installed app, and Firebase must know its SHA-1
 
 ### Firebase
 - Project ID: `smpl-tracker`
@@ -78,6 +89,12 @@ flutter analyze                    # Lint check
 - **Every change needs a test**: Bug fixes get a regression test. Features get unit tests for the core logic. No shipping code changes without corresponding test changes.
 - **Test the algorithm, not the widget**: Decay/health logic is pure functions — test with unit tests. Widget layout is verified on emulator.
 - Run `flutter test` before every commit.
+
+## Offline Rules
+
+- Never await a Firestore write in the UI. Without a connection the future does not complete, and the screen hangs
+- Never call `get()` before a write. It fails without a connection when the document is not on the phone. This broke offline logging in v1
+- Use `reportFailure` for write errors
 
 ## Git Workflow
 
@@ -95,9 +112,12 @@ flutter analyze                    # Lint check
 ## Key Decisions
 
 - **Decay model**: Start 100%, accelerating decay on misses, inverse recovery on logs
-- **Overflow banking**: Extra logs buffer against decay, display above 100%
+- **Today is never a miss** (Kyle, 2026-12-31): Health stays the same until a day is over without a log
+- **Rest days** (proposed by Claude, 2026-12-31): A weekly habit has 7 - target rest days each week. Only an unlogged day beyond them is a miss. Each log up to the target adds health at once
+- **New frequency** (proposed by Claude, 2026-12-31): Health starts again at 100%, because the old days had a different target
+- **No overflow**: Health stops at 100%. Extra logs do not count
 - **Day boundary**: 2am local time
-- **Week start**: Sunday (health resets to 0% on Sunday for new weekly cycle)
+- **Week start**: Sunday. Rest days start again, health continues
 - **Frequencies**: Daily or X/week only (v1)
 - **Logging**: Binary (done/not done)
 - **Default new habit**: Weekly 5x/week (Mon-Fri pattern)
@@ -109,10 +129,10 @@ flutter analyze                    # Lint check
 
 ## Emulator Testing
 
-- AVD: `smpl_tracker_test` (Pixel 7, API 34, google_apis_playstore ARM64)
 - Package: `com.smpltracker.smpl_tracker` (launch: `adb shell am start -n com.smpltracker.smpl_tracker/.MainActivity`)
 - **ADB touch input**: Flutter rejects `PointerDeviceKind.unknown` from ADB by default. Fixed via `_AppScrollBehavior` in `app.dart`. Without this, only widgets outside scrollables (like FAB) respond to ADB taps.
 - **Coordinate offset**: ADB coordinates don't map 1:1 to screenshot pixels on this emulator. Use pointer overlay (`adb shell settings put system pointer_location 1`) to calibrate. The mapping varies by emulator session.
+- **Widgets**: Google sign-in is not possible on the emulator, so use the demo app
 - **Debug vs Release**: Debug APK triggers ANR dialogs on emulator due to frame drops. Use release APK for emulator QC.
 - **hw.keyboard**: Setting `hw.keyboard=yes` in AVD config breaks touch input. Keep it at `no`.
 
@@ -182,11 +202,5 @@ flutter analyze                    # Lint check
 - **Emulator verification**: App builds and displays correct health values (7am Rise 38%, not 0%/100%)
 - **Test coverage**: Grace periods, DST boundaries, weekly evals, mid-week decay, recovery formula all tested
 
-### Algorithm Behavior (Now Correct)
-Weekly cycle for 5x/week habit:
-- **Sunday (new week)**: Health = 0% (fresh slate, applies provisional penalty if no logs)
-- **Mon-Sat**: Logs trigger recovery; missed pace triggers gradual decay
-- **Sat (weekEnd)**: Final eval — recovery if ≥5 logs, decay if <5
-- **Recovery formula**: 5% × (1 + (100 - health)/100) — scales with deficit
-- **Decay formula**: 5% × 1.1^(misses-1) — gentle acceleration per consecutive miss
-- **No sharp jumps**: Smooth transitions, no health > 100% without extra logs
+### Algorithm Behavior
+Replaced on Dec 31, 2026. See section 3 of `docs/04-system-design.md`.

@@ -34,7 +34,7 @@ Checklist for v1 MVP verification.
 
 ### Pause / Unpause
 - [ ] Long press habit → tap pause icon (⏸) → habit shows PAUSED badge
-- [ ] Paused habit: dimmed, no health bar, shows "Paused - long press to resume"
+- [ ] Paused habit: dimmed, no health bar, shows "Long press to resume"
 - [ ] Paused habit: tap does nothing (no log toggle)
 - [ ] Paused habit: swipe does nothing (no backfill drawer)
 - [ ] Paused habit: weekly pips hidden
@@ -53,8 +53,8 @@ Checklist for v1 MVP verification.
 - [ ] On Sunday, previous Saturday is visible in drawer
 
 ### Health Display
-- [ ] New habit starts at 100% (green)
-- [ ] Overflow shows blue with glow (>100%)
+- [ ] New habit starts at 100% (blue with glow)
+- [ ] Before today is logged, a perfect habit still shows 100%
 - [ ] Warning shows yellow (40-69%)
 - [ ] Critical shows red (<40%)
 - [ ] Weekly pips fill correctly
@@ -69,8 +69,21 @@ Checklist for v1 MVP verification.
 - [ ] Turn off network - app still functions
 - [ ] Create habit offline - appears in list
 - [ ] Log habit offline - checkmark appears
-- [ ] Turn on network - data syncs
+- [ ] After about 3 seconds, the header shows "Saved on phone"
+- [ ] Kill app, reopen offline - the habits show at once, with the new logs
+- [ ] Turn on network - data syncs, and the message goes away
 - [ ] No duplicate entries created
+
+### Home Screen Widgets
+- [ ] "All habits" and "One habit" are in the widget picker with a preview
+- [ ] "One habit" asks which habit to show
+- [ ] Tap a check or ring - the widget updates, and the app shows the same
+- [ ] Log in the app, go to the home screen - the widgets update
+- [ ] Kill the app, turn off network, tap a widget - the log is saved
+- [ ] Open the app after a widget tap from a cold start - no crash
+- [ ] Resize each widget - the layout changes
+- [ ] Dark mode - the widgets change too
+- [ ] After 2am - the checks are empty again
 
 ### Multi-Device Sync
 - [ ] Create habit on device A - appears on device B
@@ -100,7 +113,6 @@ Checklist for v1 MVP verification.
 ### Known Limitations (v1)
 - iOS not tested (Flutter allows later)
 - Tablets not optimized (phone-first)
-- Dark mode not supported
 
 ---
 

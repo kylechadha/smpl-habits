@@ -43,7 +43,9 @@
   frequency_count: Int,    // 1 for daily, 1-7 for weekly
   sort_order: Int,         // Manual ordering
   created_at: Timestamp,
-  updated_at: Timestamp
+  updated_at: Timestamp,
+  health_reset_at: Timestamp?,  // Health starts again from this date
+  is_paused: Boolean?
 }
 ```
 
@@ -61,7 +63,6 @@
 
 **Why composite IDs:**
 - Natural uniqueness constraint: same habit + date = same doc ID
-- Direct lookup: to check if logged today, just get doc by ID
 - Toggle is a simple set/delete operation
 - Idempotent: offline writes don't create duplicates
 - No need for compound queries to find existing logs
@@ -70,7 +71,7 @@
 ```
 Log ID: "abc123_2026-01-11"
 → Habit "abc123" logged on January 11, 2026
-→ To toggle: set() if missing, delete() if exists
+→ To log: set(). To remove the log: delete(). Never read first
 ```
 
 ### Security Rules
@@ -93,79 +94,34 @@ service cloud.firestore {
 
 ### Health Color Thresholds
 
-From the design mockups:
-- **Blue (overflow)**: 100%+ (glowing, pulsing bar)
+- **Blue**: 100%
 - **Green**: 70-99%
 - **Yellow**: 40-69%
 - **Red**: Below 40%
 
-### Core Parameters
+### Rules
 
-```dart
-const int GRACE_PERIOD_DAILY = 1;      // Days before decay starts
-const double BASE_DECAY_RATE = 5.0;    // % lost per missed day
-const double DECAY_ACCELERATION = 1.5; // Multiplier per consecutive miss
-const double MAX_HEALTH = 150.0;       // Overflow cap
-const double MIN_HEALTH = 0.0;
-```
+The code is `calculateHealth` in `lib/utils/decay.dart`. It starts at 100% and goes through each day of the last 90 days, one week (Sunday to Saturday) at a time.
 
-### Weekly Grace Period
+A week has a target number of logs. The other days are rest days. A daily habit has a target of 7, so it has no rest days. Each day does one thing:
 
-For weekly habits, grace period = `7 / frequency_count` days (rounded up).
-- 7x/week = 1 day grace (same as daily)
-- 3x/week = 3 days grace
-- 1x/week = 7 days grace
+| Day | Effect |
+|-----|--------|
+| Logged, target not met yet | Adds health, and ends the row of misses |
+| Logged, target already met | Nothing |
+| Not logged, and it is today | Nothing. The day is not over |
+| Not logged, in the grace period | Nothing |
+| Not logged, a rest day is left | Uses one rest day |
+| Not logged, no rest day left | A miss. Takes health |
 
-### Calculation Algorithm
+- **Miss**: 5% × 1.1^(misses in a row - 1). A weekly habit pays half
+- **Log**: 5% × (1 + (100 - health)/100). A weekly habit gets this amount divided by its target, for each log
+- **Grace period**: 1 day for daily habits, `7 / target` days (rounded up) for weekly habits
+- **A week that starts late** (new habit, reset, or resume) never needs more logs than it has days left. Logs from before the start still count for that week
 
-```dart
-double calculateHealth(Habit habit, List<Log> logs) {
-  // Create a set of logged dates for O(1) lookup
-  final loggedDates = logs.map((l) => l.loggedDate).toSet();
+### Two Copies
 
-  double health = 100.0;
-  final today = getCurrentDay(); // Respects 2am boundary
-  final gracePeriod = habit.isDaily ? 1 : (7 / habit.frequencyCount).ceil();
-  int consecutiveMisses = 0;
-
-  // Walk FORWARD through time (oldest to newest)
-  for (int daysAgo = 89; daysAgo >= 0; daysAgo--) {
-    final date = today.subtract(Duration(days: daysAgo));
-    final wasLogged = loggedDates.contains(date);
-
-    if (wasLogged) {
-      // Recovery: inverse of decay, reset consecutive misses
-      health = min(MAX_HEALTH, health + recoveryAmount(health));
-      consecutiveMisses = 0;
-    } else if (daysAgo < 90 - gracePeriod) {
-      // Only decay after grace period from start of tracking
-      consecutiveMisses++;
-      health = max(MIN_HEALTH, health - decayAmount(consecutiveMisses));
-    }
-  }
-
-  return health;
-}
-
-double decayAmount(int consecutiveMisses) {
-  // Accelerating decay: 5%, 7.5%, 11.25%, ...
-  return BASE_DECAY_RATE * pow(DECAY_ACCELERATION, consecutiveMisses - 1);
-}
-
-double recoveryAmount(double currentHealth) {
-  // Recovery is inversely proportional to current health
-  // Easier to recover when low, harder when already healthy
-  return BASE_DECAY_RATE * (1 + (100 - currentHealth) / 100);
-}
-```
-
-### Weekly Habits
-
-For weekly habits, the algorithm checks against the weekly target:
-1. Get logs for the current week (Sunday to Saturday)
-2. If logs >= target, no decay for this week
-3. If logs < target and week is complete, apply decay
-4. Overflow: extra logs beyond weekly target add to buffer
+The home screen widgets run without Flutter, so they have a Kotlin copy of the algorithm in `Health.kt`. `test/fixtures/health_cases.tsv` has 150 cases. The Dart and Kotlin tests both read it, so the copies cannot drift apart.
 
 ### Day Boundary
 
@@ -217,7 +173,7 @@ DateTime getCurrentDay() {
 **Create:**
 1. Tap FAB → modal sheet slides up
 2. Enter name, select frequency
-3. Save → Firestore add with `sort_order = existing.length`
+3. Save → Firestore set with `sort_order` = highest + 1
 4. Modal closes, habit appears in list
 
 **Edit:**
@@ -228,32 +184,16 @@ DateTime getCurrentDay() {
 **Delete:**
 1. Long press → Edit modal includes delete button
 2. Tap delete → confirmation dialog
-3. Confirm → delete habit doc AND all logs for that habit
+3. Confirm → one batch deletes the habit and all its logs
 4. Modal closes, habit removed from list
 
 **Reorder:**
-1. Long press and drag
+1. Drag the grip dots
 2. On drop → batch update `sort_order` for affected habits
 
 ### Logging
 
-**Today (tap to toggle):**
-```dart
-void toggleToday(String habitId) async {
-  final logId = '${habitId}_${formatDate(getCurrentDay())}';
-  final doc = firestore.doc('users/$userId/logs/$logId');
-  
-  if (await doc.get().exists) {
-    await doc.delete();
-  } else {
-    await doc.set({
-      'habit_id': habitId,
-      'logged_date': formatDate(getCurrentDay()),
-      'created_at': FieldValue.serverTimestamp(),
-    });
-  }
-}
-```
+**Today (tap to toggle):** `LogService.setLogged` writes or deletes the document. It does not read first. A read of a document that is not on the phone fails without a connection, and that was the v1 bug that lost offline logs.
 
 **Backfill (swipe drawer):**
 1. Swipe left on habit row → reveals 7-day drawer
@@ -263,11 +203,22 @@ void toggleToday(String habitId) async {
 
 ### Sync
 
-Firestore handles sync automatically:
-- Enable offline persistence (on by default for mobile)
-- No explicit sync button needed
-- No conflict resolution UI: last-write-wins
-- Network indicator optional (could show offline badge)
+Firestore keeps a copy of all data on the phone, and a queue of writes that the server does not have yet.
+
+- **Never wait for a write in the UI.** The future of a write completes only when the server has it. Without a connection it waits, and a screen that awaits it hangs. Close the sheet at once, and use `reportFailure` for errors
+- **Never call `get()` in the UI.** Use the streams. They send local writes at once
+- One listener serves the habits and one serves all logs, so the app opens from the local copy without a spinner
+- When a log stays unsynced for a few seconds, the header shows "Saved on phone"
+- No conflict resolution: the last write wins
+
+### Home Screen Widgets
+
+The code is Kotlin, in `android/app/src/main/kotlin/com/smpltracker/smpl_tracker/widget/`.
+
+- `HabitStore` reads and writes the same Firestore copy as the app, so the app and the widgets always agree. It reads with `Source.CACHE`, so it never waits for the network
+- `HabitWidgets` draws all widgets again after a tap, when the app closes, at 2am, after a time zone change, and every 30 minutes
+- `WidgetViews` builds one layout for each size. The launcher picks the largest one that fits
+- The widgets need Android 12, so `minSdk` is 31
 
 ---
 
@@ -359,122 +310,32 @@ Why Riverpod over Provider/Bloc:
 - Easy to scope providers to user context
 - Good Firestore integration patterns
 
-**Key providers:**
-```dart
-// Auth state
-final authProvider = StreamProvider<User?>((ref) {
-  return FirebaseAuth.instance.authStateChanges();
-});
-
-// Current user's habits
-final habitsProvider = StreamProvider<List<Habit>>((ref) {
-  final user = ref.watch(authProvider).value;
-  if (user == null) return Stream.value([]);
-  return HabitService(user.uid).watchHabits();
-});
-
-// Logs for a specific habit
-final logsProvider = StreamProvider.family<List<Log>, String>((ref, habitId) {
-  final user = ref.watch(authProvider).value;
-  if (user == null) return Stream.value([]);
-  return LogService(user.uid).watchLogs(habitId);
-});
-
-// Computed health for a habit
-final healthProvider = Provider.family<double, String>((ref, habitId) {
-  final habit = ref.watch(habitProvider(habitId));
-  final logs = ref.watch(logsProvider(habitId)).value ?? [];
-  return calculateHealth(habit, logs);
-});
-```
+**Key providers:** `authStateProvider`, `habitsProvider`, `logsProvider` (all logs, grouped by habit), `habitHealthProvider`, and `currentDayProvider`. The last one updates at 2am and when the app opens again, so a phone that was asleep does not show yesterday.
 
 ### Folder Structure
 
-```
-lib/
-├── main.dart
-├── app.dart                    # MaterialApp, router
-├── models/
-│   ├── habit.dart
-│   └── log.dart
-├── services/
-│   ├── auth_service.dart
-│   ├── habit_service.dart
-│   └── log_service.dart
-├── providers/
-│   ├── auth_provider.dart
-│   ├── habits_provider.dart
-│   └── logs_provider.dart
-├── utils/
-│   ├── decay.dart              # Health calculation
-│   └── date_utils.dart         # Day boundary, formatting
-├── screens/
-│   ├── sign_in_screen.dart
-│   └── home_screen.dart
-└── widgets/
-    ├── habit_row.dart
-    ├── health_bar.dart
-    ├── backfill_drawer.dart
-    ├── add_habit_modal.dart
-    └── weekly_pips.dart
-```
+See `CLAUDE.md`.
 
 ### Error Handling
 
-**Network errors:** Firestore offline mode handles gracefully. Show brief snackbar only if operation takes too long.
+**Network errors:** None. A write without a connection waits on the phone.
+
+**Rejected writes:** `reportFailure` shows a snackbar. Firestore undoes the local change.
 
 **Validation errors:** Prevent invalid input (empty name, etc.) via disabled save button.
 
 **Auth errors:** Show error message on sign-in screen, allow retry.
 
-**Pattern:**
-```dart
-try {
-  await operation();
-} on FirebaseException catch (e) {
-  // Log to console for debugging
-  debugPrint('Firebase error: ${e.code} - ${e.message}');
-  // Show user-friendly message
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('Something went wrong. Try again.')),
-  );
-}
-```
-
 ### Performance
 
-- **Native splash:** Use flutter_native_splash for instant launch screen
-- **Lazy loading:** Firestore streams only fetch when widget mounts
-- **Limit query depth:** Only fetch logs from last 90 days for health calc
+- **Start:** The app shows the local copy first, and does not wait for the server
 - **Batch writes:** Use batched writes when reordering multiple habits
 
 ---
 
 ## 7. Dependencies
 
-```yaml
-dependencies:
-  flutter:
-    sdk: flutter
-  
-  # Firebase
-  firebase_core: ^2.24.0
-  firebase_auth: ^4.16.0
-  cloud_firestore: ^4.14.0
-  google_sign_in: ^6.2.0
-  
-  # State management
-  flutter_riverpod: ^2.4.0
-
-  # UI helpers
-  flutter_native_splash: ^2.3.0    # Fast app launch
-  flutter_slidable: ^3.0.0         # Swipe gestures for backfill drawer
-  
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^3.0.0
-```
+See `pubspec.yaml`. All versions are exact.
 
 **Intentionally omitted:**
 - No routing package (simple enough with Navigator)
@@ -506,19 +367,3 @@ Before shipping:
 - Primary: Physical Android phone (daily driver)
 - Secondary: Android emulator for quick iterations
 - Test on both while developing
-
----
-
-## Notes
-
-**Intentional simplifications for v1:**
-- No unit tests (time constraint, personal use)
-- No CI/CD (sideload APK directly)
-- No analytics or crash reporting
-- No dark mode
-- No widget
-
-**If we have extra time:**
-- Add daily reminder notification
-- Add empty state illustration
-- Add subtle animations

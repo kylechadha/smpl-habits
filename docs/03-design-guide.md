@@ -10,7 +10,7 @@ Reference mockup: `docs/mockups/13-final-with-add-screen.html`
 One-tap logging is the core interaction. The app should open and be usable in under one second. No unnecessary screens, confirmations, or steps between the user and their goal.
 
 ### Decay Model Psychology
-The visual design emphasizes habit health rather than streak counts. Colors shift gradually from healthy (green) to warning (yellow) to critical (red), creating gentle urgency without shame. Overflow (blue glow) rewards consistency without making it feel mandatory.
+The visual design emphasizes habit health rather than streak counts. Colors shift gradually from healthy (green) to warning (yellow) to critical (red), creating gentle urgency without shame. Full health (blue glow) rewards consistency without making it feel mandatory.
 
 ### Clean, Uncluttered Interface
 Every element earns its place. White cards on a subtle gray background. Generous padding. No decorative elements. The health bar and percentage tell the story at a glance.
@@ -30,7 +30,7 @@ Every element earns its place. White cards on a subtle gray background. Generous
 ### Health Status Colors
 | State | Range | Primary | Gradient End | Text |
 |-------|-------|---------|--------------|------|
-| Overflow | 100%+ | `#3b82f6` | `#60a5fa` | `#3b82f6` |
+| Full | 100% | `#3b82f6` | `#60a5fa` | `#3b82f6` |
 | Healthy | 70-99% | `#10b981` | `#34d399` | `#10b981` |
 | Warning | 40-69% | `#f59e0b` | `#fbbf24` | `#f59e0b` |
 | Critical | <40% | `#ef4444` | `#f87171` | `#ef4444` |
@@ -42,6 +42,9 @@ Every element earns its place. White cards on a subtle gray background. Generous
 | Secondary text | `#6b7280` |
 | Tertiary/muted | `#9ca3af` |
 | On dark backgrounds | `#ffffff` |
+
+### Dark Mode
+The app and the widgets follow the system. All colors are in `lib/theme.dart`. The widgets have the same colors in `android/app/src/main/res/values/colors.xml` and `values-night/colors.xml`.
 
 ### Interactive Elements
 | Element | Default | Hover/Active |
@@ -301,7 +304,7 @@ Semantic labels for key elements:
 ### Android (Primary)
 - Follow Material Design touch feedback (ripple on tap)
 - Use system navigation gestures
-- Support dark mode in v2 (out of scope for v1)
+- Dark mode follows the system
 
 ### iOS (Future)
 - Design translates well

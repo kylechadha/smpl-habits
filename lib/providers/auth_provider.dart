@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -13,28 +14,35 @@ final authServiceProvider = Provider<AuthService>((ref) {
 });
 
 class AuthService {
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final GoogleSignIn _googleSignIn = GoogleSignIn();
+  // Google Sign-In accepts only one initialize call for each app start
+  static Future<void>? _googleReady;
 
-  /// Sign in with Google
-  Future<UserCredential?> signInWithGoogle() async {
-    final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
-    if (googleUser == null) return null;
-
-    final GoogleSignInAuthentication googleAuth =
-        await googleUser.authentication;
-
-    final credential = GoogleAuthProvider.credential(
-      accessToken: googleAuth.accessToken,
-      idToken: googleAuth.idToken,
-    );
-
-    return await _auth.signInWithCredential(credential);
+  Future<GoogleSignIn> _google() async {
+    await (_googleReady ??= GoogleSignIn.instance.initialize());
+    return GoogleSignIn.instance;
   }
 
-  /// Sign out
+  /// Sign in with Google. Does nothing if the user closes the account picker.
+  Future<void> signInWithGoogle() async {
+    final google = await _google();
+    final GoogleSignInAccount account;
+    try {
+      account = await google.authenticate();
+    } on GoogleSignInException catch (e) {
+      // Google also reports some setup errors as canceled
+      debugPrint('Google Sign-In: ${e.code} ${e.description}');
+      if (e.code == GoogleSignInExceptionCode.canceled) return;
+      rethrow;
+    }
+
+    await FirebaseAuth.instance.signInWithCredential(
+      GoogleAuthProvider.credential(idToken: account.authentication.idToken),
+    );
+  }
+
+  /// Sign out of Firebase first, so that a Google error cannot block it
   Future<void> signOut() async {
-    await _googleSignIn.signOut();
-    await _auth.signOut();
+    await FirebaseAuth.instance.signOut();
+    await (await _google()).signOut();
   }
 }

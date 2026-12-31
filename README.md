@@ -7,12 +7,14 @@ Most habit trackers use a "build up" model where you start at 0% and work toward
 ## Features
 
 - **Health decay model** — accelerating penalties for consecutive misses, inverse recovery on completions
-- **Overflow banking** — extra logs buffer against future decay and display above 100%
+- **Rest days** — a 5x/week habit has 2 free days, and only a real miss lowers health
 - **Daily and weekly habits** — track "every day" or "X times per week"
 - **Backfill** — swipe to open a drawer and log past days you missed marking
-- **Drag to reorder** — long-press and drag to arrange habits
+- **Drag to reorder** — drag the grip dots to arrange habits
+- **Home screen widgets** — see and log all habits, or one, without opening the app
+- **Dark mode** — follows the system
 - **2am day boundary** — night owls get credit for late-night completions
-- **Offline-first** — Firestore handles sync; works without connectivity
+- **Offline-first** — logs are saved on the phone and sync when there is a connection
 - **Google Sign-In** — data backed up to the cloud automatically
 
 ## How This Was Built
@@ -26,7 +28,7 @@ This project follows a documentation-first process. The full process is document
 | [Design Guide](docs/03-design-guide.md) | Visual design system and component specs |
 | [System Design](docs/04-system-design.md) | Architecture, data model, and implementation phases |
 | [Future](docs/05-future.md) | Deferred features and v2+ ideas |
-| [Unit Tests](docs/06-testing-unit.md) | Unit test strategy and coverage |
+| [Automated Tests](docs/06-testing-unit.md) | Unit, Kotlin, and offline tests |
 | [Manual Tests](docs/07-testing-manual.md) | Manual test checklist |
 
 ## Tech Stack
@@ -35,11 +37,13 @@ This project follows a documentation-first process. The full process is document
 - **Auth**: Google Sign-In via Firebase Auth
 - **Database**: Cloud Firestore (offline-first, real-time sync)
 - **State Management**: Riverpod (StreamProviders for reactive UI)
-- **UI**: Google Fonts (Inter), Material 3
+- **UI**: Inter font, Material 3
+- **Widgets**: Kotlin with RemoteViews
 
 ## Development
 
 ```bash
+# Put google-services.json from the Firebase console in android/app/ first
 flutter pub get              # Install dependencies
 flutter run                  # Run on connected device/emulator
 flutter test                 # Run unit tests

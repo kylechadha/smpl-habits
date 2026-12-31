@@ -2,6 +2,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/log.dart';
 import '../utils/date_utils.dart';
 
+/// All logs of a user, grouped by habit ID
+class UserLogs {
+  final Map<String, List<Log>> byHabit;
+  final bool hasPendingWrites;
+
+  const UserLogs(this.byHabit, {required this.hasPendingWrites});
+
+  static const empty = UserLogs({}, hasPendingWrites: false);
+}
+
 /// Service for habit log operations
 class LogService {
   final String userId;
@@ -13,34 +23,35 @@ class LogService {
     return _firestore.collection('users').doc(userId).collection('logs');
   }
 
-  /// Watch all logs for a specific habit
-  Stream<List<Log>> watchLogs(String habitId) {
-    return _logsCollection
-        .where('habit_id', isEqualTo: habitId)
-        .snapshots()
-        .map((snapshot) => snapshot.docs.map(Log.fromFirestore).toList());
+  /// Watch all logs with one listener
+  Stream<UserLogs> watchLogs() {
+    return _logsCollection.snapshots(includeMetadataChanges: true).map((snapshot) {
+      final byHabit = <String, List<Log>>{};
+      for (final doc in snapshot.docs) {
+        final log = Log.fromFirestore(doc);
+        (byHabit[log.habitId] ??= []).add(log);
+      }
+      return UserLogs(
+        byHabit,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites,
+      );
+    });
   }
 
-  /// Toggle log for a specific habit and date.
-  /// Uses direct get/set/delete instead of transaction so it works offline.
-  /// Returns true if log was created, false if deleted.
-  Future<bool> toggleLog(String habitId, DateTime date) async {
+  /// Save or remove the log of one day.
+  ///
+  /// This never reads first: a read of a missing document fails without a
+  /// connection. The write goes to the phone at once, and to the server when
+  /// there is a connection. The future completes only after the server has the
+  /// write, so the UI must not wait for it.
+  Future<void> setLogged(String habitId, DateTime date, {required bool logged}) {
     final dateStr = formatDateForStorage(date);
-    final logId = Log.createId(habitId, dateStr);
-    final docRef = _logsCollection.doc(logId);
-
-    final doc = await docRef.get();
-    if (doc.exists) {
-      await docRef.delete();
-      return false;
-    } else {
-      await docRef.set({
-        'habit_id': habitId,
-        'logged_date': dateStr,
-        'created_at': FieldValue.serverTimestamp(),
-      });
-      return true;
-    }
+    final doc = _logsCollection.doc(Log.createId(habitId, dateStr));
+    if (!logged) return doc.delete();
+    return doc.set({
+      'habit_id': habitId,
+      'logged_date': dateStr,
+      'created_at': FieldValue.serverTimestamp(),
+    });
   }
-
 }

@@ -33,6 +33,10 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# Generated. The app is Android only
+/ios/
+/android/.kotlin/
+
 # Symbolication related
 app.*.symbols
 

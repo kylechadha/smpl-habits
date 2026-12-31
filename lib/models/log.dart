@@ -31,13 +31,4 @@ class Log {
       createdAt: (data['created_at'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }
-
-  /// Convert to Firestore map for create
-  Map<String, dynamic> toFirestore() {
-    return {
-      'habit_id': habitId,
-      'logged_date': loggedDate,
-      'created_at': FieldValue.serverTimestamp(),
-    };
-  }
 }

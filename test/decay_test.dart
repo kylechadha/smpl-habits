@@ -189,86 +189,156 @@ void main() {
     });
   });
 
-  group('Weekly habit - mid-week decay', () {
-    test('mid-week with 0 logs shows provisional decay', () {
-      final habit = weeklyHabit(count: 3);
-      final today = DateTime(2026, 2, 25); // Wednesday
-      final logs = _baselineLogs('test-weekly', today, count: 3);
+  group('Today is not over, so it is never a miss', () {
+    test('daily habit stays at 100% until a day is really missed', () {
+      final today = DateTime(2026, 6, 17);
+      final logs = logsForDays('test-daily', DateTime(2026, 3, 1), 108);
+      expect(logs.last.loggedDate, '2026-06-16');
 
-      final health = calculateHealth(habit, logs, today: today);
-      expect(health, lessThan(100.0));
+      expect(calculateHealth(dailyHabit(), logs, today: today), 100.0);
+      expect(
+        calculateHealth(dailyHabit(), logs, today: DateTime(2026, 6, 18)),
+        95.0,
+        reason: 'One day later, June 17 is over and is a miss',
+      );
     });
 
-    test('mid-week decay increases as more days pass without logging', () {
-      final habit = weeklyHabit(count: 3);
-      final monday = DateTime(2026, 2, 23);
-      final wednesday = DateTime(2026, 2, 25);
-
-      final logsMonday = _baselineLogs('test-weekly', monday, count: 3);
-      final logsWednesday = _baselineLogs('test-weekly', wednesday, count: 3);
-
-      final healthMonday = calculateHealth(habit, logsMonday, today: monday);
-      final healthWednesday =
-          calculateHealth(habit, logsWednesday, today: wednesday);
-
-      expect(healthMonday, lessThan(100.0));
-      expect(healthWednesday, lessThan(healthMonday));
+    test('today without a log never lowers health', () {
+      final logs = logsForDays('test-daily', DateTime(2026, 6, 1), 10);
+      for (int day = 12; day < 30; day++) {
+        final today = DateTime(2026, 6, day);
+        final withToday = [...logs, logFor('test-daily', today)];
+        expect(
+          calculateHealth(dailyHabit(), logs, today: today),
+          lessThanOrEqualTo(
+            calculateHealth(dailyHabit(), withToday, today: today),
+          ),
+        );
+      }
     });
 
-    test('logging reduces the mid-week penalty', () {
-      final habit = weeklyHabit(count: 3);
-      final today = DateTime(2026, 2, 25); // Wednesday
+    test('5x/week logged Monday to Friday is 100% on every day of the week', () {
+      final habit = weeklyHabit(count: 5);
+      final logs = [
+        for (int week = 0; week < 22; week++)
+          ...logsForDays('test-weekly', DateTime(2026, 1, 5 + week * 7), 5),
+      ];
+      for (int day = 1; day <= 30; day++) {
+        final today = DateTime(2026, 5, day);
+        final before = logs
+            .where((log) =>
+                log.loggedDate.compareTo(formatDateForStorage(today)) < 0)
+            .toList();
+        expect(calculateHealth(habit, before, today: today), 100.0,
+            reason: 'May $day, before the log of that day');
+      }
+    });
+  });
 
-      final logsNoLog = _baselineLogs('test-weekly', today, count: 3);
-      final logsWithLog = List<Log>.from(_baselineLogs('test-weekly', today, count: 3))
-        ..add(logFor('test-weekly', DateTime(2026, 2, 23))); // Monday
+  group('Weekly habit - rest days', () {
+    // 5x/week has 2 rest days. The week is Sunday Feb 22 to Saturday Feb 28
+    final habit = weeklyHabit(count: 5);
+    double healthOn(int day, {List<int> logged = const []}) {
+      final today = DateTime(2026, 2, day);
+      final logs = _baselineLogs('test-weekly', today, count: 5);
+      for (final d in logged) {
+        logs.add(logFor('test-weekly', DateTime(2026, 2, d)));
+      }
+      return calculateHealth(habit, logs, today: today);
+    }
 
-      final healthNoLogs = calculateHealth(habit, logsNoLog, today: today);
-      final healthWithLog = calculateHealth(habit, logsWithLog, today: today);
-
-      expect(healthWithLog, greaterThan(healthNoLogs));
+    test('rest days are free', () {
+      expect(healthOn(22), 100.0);
+      expect(healthOn(23), 100.0);
+      expect(healthOn(24), 100.0);
     });
 
-    test('meeting target mid-week gives recovery, no penalty', () {
-      final habit = weeklyHabit(count: 3);
-      final today = DateTime(2026, 2, 25); // Wednesday
-
-      final logs = _baselineLogs('test-weekly', today, count: 3);
-      logs.add(logFor('test-weekly', DateTime(2026, 2, 22))); // Sunday
-      logs.add(logFor('test-weekly', DateTime(2026, 2, 23))); // Monday
-      logs.add(logFor('test-weekly', DateTime(2026, 2, 24))); // Tuesday
-
-      final health = calculateHealth(habit, logs, today: today);
-      expect(health, equals(100.0));
+    test('a third skipped day is a miss, and more misses cost more', () {
+      expect(healthOn(25), 97.5);
+      expect(healthOn(26), closeTo(97.5 - 2.75, 0.001));
+      expect(healthOn(27), closeTo(97.5 - 2.75 - 3.025, 0.001));
     });
 
-    test('Sunday applies provisional penalty for incomplete week', () {
-      // After fix: Sunday now runs mid-week evaluation (no longer excluded)
-      // With 0 logs on Sunday, a small provisional penalty applies
-      // (expected logs by day 1 = 3 * 1/7 = 0.43, shortfall = 0.43)
-      final habit = weeklyHabit(count: 3);
-      final sunday = DateTime(2026, 2, 22);
-      final logs = _baselineLogs('test-weekly', sunday, count: 3);
-
-      final health = calculateHealth(habit, logs, today: sunday);
-      // Health should be slightly less than 100% due to provisional penalty
-      expect(health, lessThan(100.0));
-      expect(health, greaterThan(99.0)); // But still high
+    test('a log ends the row of misses', () {
+      // Misses on Tuesday and Thursday. Wednesday is logged between them
+      final health = healthOn(27, logged: [25]);
+      final afterLog = 97.5 + 5 * (1 + 2.5 / 100) / 5;
+      expect(health, closeTo(afterLog - 2.5, 0.001));
     });
 
-    test('higher frequency habits decay faster mid-week', () {
-      final today = DateTime(2026, 2, 25); // Wednesday
+    test('rest days do not carry over to the next week', () {
+      final logs = _baselineLogs('test-weekly', DateTime(2026, 2, 28), count: 5);
+      expect(
+        calculateHealth(habit, logs, today: DateTime(2026, 3, 1)),
+        closeTo(100 - 2.5 - 2.75 - 3.025 - 3.3275 - 3.66025, 0.001),
+      );
+    });
 
-      final habit3x = weeklyHabit(count: 3);
-      final habit1x = weeklyHabit(count: 1);
+    test('each log of a weekly habit adds health at once', () {
+      final empty = healthOn(27);
+      final one = healthOn(27, logged: [27]);
+      expect(one, greaterThan(empty));
+      expect(one - empty, lessThan(3));
+    });
 
-      final logs3x = _baselineLogs('test-weekly', today, count: 3);
-      final logs1x = _baselineLogs('test-weekly', today, count: 1);
+    test('logs beyond the target do not add health', () {
+      final habit = weeklyHabit(count: 1);
+      final today = DateTime(2026, 2, 27);
+      final one = [logFor('test-weekly', DateTime(2026, 2, 23))];
+      final three = [
+        ...one,
+        logFor('test-weekly', DateTime(2026, 2, 24)),
+        logFor('test-weekly', DateTime(2026, 2, 25)),
+      ];
+      expect(
+        calculateHealth(habit, three, today: today),
+        calculateHealth(habit, one, today: today),
+      );
+    });
 
-      final health3x = calculateHealth(habit3x, logs3x, today: today);
-      final health1x = calculateHealth(habit1x, logs1x, today: today);
+    test('a week that starts late does not need more logs than it has days', () {
+      // Reset on Thursday. The week has 3 days left, and 5 logs are not possible
+      final reset = DateTime(2026, 2, 26);
+      final habit = Habit(
+        id: 'test-weekly',
+        name: 'Read',
+        frequencyType: 'weekly',
+        frequencyCount: 5,
+        sortOrder: 0,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: reset,
+        healthResetAt: reset,
+      );
+      final logs = logsForDays('test-weekly', reset, 3);
+      expect(calculateHealth(habit, logs, today: DateTime(2026, 3, 2)), 100.0);
+    });
 
-      expect(health3x, lessThan(health1x));
+    test('logs before a reset count for the week of the reset', () {
+      // 5 logs from Sunday to Thursday meet the target. The reset is on Thursday
+      final reset = DateTime(2026, 2, 26, 12);
+      final habit = Habit(
+        id: 'test-weekly',
+        name: 'Read',
+        frequencyType: 'weekly',
+        frequencyCount: 5,
+        sortOrder: 0,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: reset,
+        healthResetAt: reset,
+      );
+      final logs = logsForDays('test-weekly', DateTime(2026, 2, 22), 5);
+      expect(calculateHealth(habit, logs, today: DateTime(2026, 3, 1)), 100.0);
+    });
+
+    test('a daily habit misses the day of a clock change too', () {
+      // March 8, 2026 has 23 hours in the US
+      final logs = logsForDays('test-daily', DateTime(2026, 2, 1), 60)
+          .where((log) => log.loggedDate != '2026-03-08')
+          .toList();
+      final habit = dailyHabit();
+      expect(calculateHealth(habit, logs, today: DateTime(2026, 3, 9)), 100.0);
+      final unlogged = logs.where((log) => log.loggedDate != '2026-03-09').toList();
+      expect(calculateHealth(habit, unlogged, today: DateTime(2026, 3, 9)), 95.0);
     });
   });
 
@@ -287,13 +357,13 @@ void main() {
 
     test('completed week with missed target causes decay', () {
       final habit = weeklyHabit(count: 3);
-      final today = DateTime(2026, 2, 28); // Saturday
-      final logs = _baselineLogs('test-weekly', today, count: 3);
+      final today = DateTime(2026, 3, 1); // Sunday, so the week is over
+      final logs = _baselineLogs('test-weekly', DateTime(2026, 2, 28), count: 3);
       logs.add(logFor('test-weekly', DateTime(2026, 2, 22)));
       logs.add(logFor('test-weekly', DateTime(2026, 2, 24)));
 
       final health = calculateHealth(habit, logs, today: today);
-      expect(health, lessThan(100.0));
+      expect(health, 97.5);
     });
 
     test('mid-week does not apply decay for current week (old behavior)', () {
@@ -475,31 +545,18 @@ void main() {
       logs.add(logFor('NzYXlwTKJPLutrDFkj10', DateTime(2026, 3, 9)));  // Monday
       logs.add(logFor('NzYXlwTKJPLutrDFkj10', DateTime(2026, 3, 12))); // Thursday
 
-      // Calculate health on different days
-      final healthSun = calculateHealth(habit, logs, today: DateTime(2026, 3, 8));  // Sunday
-      final healthMon = calculateHealth(habit, logs, today: DateTime(2026, 3, 9));  // Monday (logged)
-      final healthWed = calculateHealth(habit, logs, today: DateTime(2026, 3, 11)); // Wednesday (0 logs so far)
-      final healthThu = calculateHealth(habit, logs, today: DateTime(2026, 3, 12)); // Thursday (logged)
-      final healthSat = calculateHealth(habit, logs, today: DateTime(2026, 3, 14)); // Saturday (end of week, 2/5 missed)
-
-      print('\n=== 7am Rise Health Calculation (Mar 8-14) ===');
-      print('Target: 5x/week');
-      print('Logs this week: Mar 9 (Mon), Mar 12 (Thu) = 2/5');
-      print('');
-      print('Sun Mar 8: ${healthSun.toStringAsFixed(1)}%');
-      print('Mon Mar 9: ${healthMon.toStringAsFixed(1)}%');
-      print('Wed Mar 11: ${healthWed.toStringAsFixed(1)}%');
-      print('Thu Mar 12: ${healthThu.toStringAsFixed(1)}%');
-      print('Sat Mar 14: ${healthSat.toStringAsFixed(1)}% (week evaluation, 2/5 target)');
-      print('');
+      double healthOn(int day) =>
+          calculateHealth(habit, logs, today: DateTime(2026, 3, day));
 
       // FIXED: The DST bug caused Saturday evaluations to never fire, so health stayed at 100%.
       // Now Saturdays properly evaluate and apply decay for missed weeks.
 
       // The key fix: health should NOT jump instantly from any state to 100% with a single log.
       // Recovery is gradual (max 10% per day when health is 0%).
-      expect(healthMon, lessThan(100.0),
+      expect(healthOn(9), lessThan(100.0),
           reason: 'Monday logs 1/5, recovery is gradual not instant (100%)');
+      expect(healthOn(15), lessThan(healthOn(12)),
+          reason: 'The week ended with 2/5, so it cost health');
     });
   });
 
@@ -524,17 +581,13 @@ void main() {
       final weekStartPrev = DateTime(2026, 2, 15); // Sun of prev week
       final weekEndPrev = DateTime(2026, 2, 21);   // Sat of prev week
       logs.removeWhere((log) {
-        final date = DateTime.parse(log.loggedDate + ' 00:00:00');
+        final date = DateTime.parse(log.loggedDate);
         return date.isAfter(weekStartPrev) && date.isBefore(weekEndPrev.add(Duration(days: 1))) &&
             log.loggedDate != '2026-02-21'; // Keep only Saturday
       });
 
       final healthSaturday = calculateHealth(habit, logs, today: saturday);
       final healthSunday = calculateHealth(habit, logs, today: sunday);
-
-      print('\n[TEST] Sunday boundary:');
-      print('  Saturday health: ${healthSaturday.toStringAsFixed(1)}%');
-      print('  Sunday health: ${healthSunday.toStringAsFixed(1)}%');
 
       // Saturday (end of prev week with 1/3 target): should have decayed
       expect(healthSaturday, lessThan(100.0),
@@ -550,8 +603,7 @@ void main() {
       // Verifies the backfill drawer shows current week (Sun-Sat) not last 7 days.
       // This is a documentation test of what the fix should achieve.
 
-      final wednesday = DateTime(2026, 2, 25); // Wednesday
-      final weekStart = DateTime(2026, 2, 22); // Sunday of same week
+      final weekStart = DateTime(2026, 2, 22); // Sunday
 
       // After fix, drawer should iterate from weekStart for 7 days:
       // i=0: weekStart.add(Duration(days: 0)) = Sun
@@ -597,11 +649,6 @@ void main() {
       final healthSunday = calculateHealth(habit, logs, today: sunday);
       final healthMonday = calculateHealth(habit, logs, today: monday);
 
-      print('\n[TEST] Single log health jump (with baseline):');
-      print('  Sunday health: ${healthSunday.toStringAsFixed(1)}%');
-      print('  Monday health: ${healthMonday.toStringAsFixed(1)}%');
-      print('  Recovery: ${(healthMonday - healthSunday).toStringAsFixed(1)}%');
-
       // With baseline, Sunday should have reasonable health
       expect(healthSunday, greaterThan(50.0),
           reason: 'Baseline logs establish health > 50%');
@@ -624,7 +671,6 @@ void main() {
       // or the mid-week provisional logic is too lenient.
 
       final habit = weeklyHabit(count: 5); // 5x/week, need all 5 to meet target
-      final weekStart = DateTime(2026, 2, 22); // Sunday
       final weekEnd = DateTime(2026, 2, 28);   // Saturday
 
       // Generate baseline: enough weeks with perfect logs to establish high health
@@ -1027,17 +1073,12 @@ void main() {
       // This demonstrates WHY we use DateTime(y, m, d-i) instead of subtract(Duration)
       // On DST spring-forward (Mar 8, 2026), Duration subtraction can leave 23:00
       final dstDay = DateTime(2026, 3, 9); // Day after DST
-      final viaDuration = dstDay.subtract(const Duration(days: 1));
       final viaConstructor = DateTime(dstDay.year, dstDay.month, dstDay.day - 1);
 
       // Constructor always gives midnight
       expect(viaConstructor.hour, equals(0));
       expect(viaConstructor.day, equals(8));
 
-      // Duration may or may not give midnight depending on platform DST handling.
-      // The key point: constructor is ALWAYS safe.
-      // We don't assert viaDuration.hour != 0 because behavior is platform-dependent,
-      // but we assert the constructor approach is always correct.
       expect(viaConstructor, equals(DateTime(2026, 3, 8)));
     });
   });

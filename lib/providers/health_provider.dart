@@ -1,17 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/habit.dart';
 import '../utils/decay.dart';
+import 'day_provider.dart';
 import 'logs_provider.dart';
 
-/// Provides calculated health for a specific habit
-final habitHealthProvider = Provider.family<double, Habit>((ref, habit) {
-  if (habit.isPaused) return 100.0; // Paused habits show neutral health
+/// Provides calculated health for a specific habit. Each habit snapshot brings
+/// new Habit objects, so autoDispose drops the results of the old ones.
+final habitHealthProvider =
+    Provider.autoDispose.family<double, Habit>((ref, habit) {
+  if (habit.isPaused) return maxHealth; // Paused habits show neutral health
 
-  final logsAsync = ref.watch(habitLogsProvider(habit.id));
-
-  return logsAsync.when(
-    data: (logs) => calculateHealth(habit, logs),
-    loading: () => 100.0,
-    error: (e, s) => 100.0,
+  return calculateHealth(
+    habit,
+    ref.watch(habitLogsProvider(habit.id)),
+    today: ref.watch(currentDayProvider),
   );
 });

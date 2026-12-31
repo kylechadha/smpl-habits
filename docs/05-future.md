@@ -16,13 +16,11 @@ Features and enhancements deferred from v1 MVP.
 - **History view** - See past weeks/months of logs
 
 ### Customization
-- **Dark mode** - Follow system preference
 - **Categories/colors** - Group habits visually
 - **Notes on habits** - Why this habit matters, tips
 
 ### Platform Expansion
 - **iOS build** - Flutter makes this straightforward
-- **Home screen widget** - Quick glance at habit health
 - **Web UI** - Read from same Firestore (view-only or full CRUD)
 
 ### Data & Portability
@@ -33,14 +31,8 @@ Features and enhancements deferred from v1 MVP.
 
 ## Technical Improvements
 
-### Performance
-- **Widget for Android** - Glance at habits without opening app
-- **Background sync** - Silent sync when app is closed
-
 ### Reliability
 - **Conflict resolution UI** - Handle rare sync conflicts gracefully
-- **Offline indicator** - Show sync status when relevant
 
 ### Testing
 - **CI/CD pipeline** — automated builds on push
-- **Integration tests** — end-to-end flows with Firebase emulator

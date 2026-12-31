@@ -1,6 +1,6 @@
 // Basic widget tests for smpl_tracker
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smpl_tracker/screens/sign_in_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

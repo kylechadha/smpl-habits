@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Same palette as lib/theme.dart -->
 <resources>
     <color name="ic_launcher_background">#1A1A2E</color>
+    <color name="widget_background">#FFFFFF</color>
+    <color name="widget_text">#1A1A2E</color>
+    <color name="widget_text_secondary">#6B7280</color>
+    <color name="widget_track">#ECEDF1</color>
+    <color name="widget_check_border">#C4C9D2</color>
+    <color name="widget_green">#10B981</color>
 </resources>

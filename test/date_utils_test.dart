@@ -53,4 +53,24 @@ void main() {
       expect(weekEnd, DateTime(2024, 1, 13));
     });
   });
+
+  test('the day changes at 2am, not at midnight', () {
+    expect(getCurrentDay(DateTime(2027, 1, 1, 1, 59)), DateTime(2026, 12, 31));
+    expect(getCurrentDay(DateTime(2027, 1, 1, 2)), DateTime(2027, 1, 1));
+  });
+
+  test('the next day starts at the next 2am', () {
+    expect(
+      getNextDayStart(DateTime(2026, 12, 31, 23)),
+      DateTime(2027, 1, 1, 2),
+    );
+    expect(
+      getNextDayStart(DateTime(2027, 1, 1, 1, 30)),
+      DateTime(2027, 1, 1, 2),
+    );
+    expect(
+      getNextDayStart(DateTime(2027, 1, 1, 2)),
+      DateTime(2027, 1, 2, 2),
+    );
+  });
 }

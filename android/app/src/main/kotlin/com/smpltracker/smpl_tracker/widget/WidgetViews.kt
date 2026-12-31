@@ -1,0 +1,221 @@
+package com.smpltracker.smpl_tracker.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.util.SizeF
+import android.view.View
+import android.widget.RemoteViews
+import com.smpltracker.smpl_tracker.MainActivity
+import com.smpltracker.smpl_tracker.R
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+/**
+ * Builds the widget layouts. Each widget sends one layout for each size. The
+ * launcher shows the one that is closest to the real size and still fits.
+ */
+class WidgetViews(private val context: Context) {
+
+    /** The "All habits" widget: a strip of rings, a short list, or a full list */
+    fun list(states: List<HabitState>?): RemoteViews {
+        if (states == null) return message(R.string.widget_signed_out, openApp())
+        if (states.isEmpty()) return message(R.string.widget_no_habits, openApp())
+
+        // Many widths, so that a tall widget is always closer to a list than to a strip
+        val sizes = mutableMapOf(SizeF(110f, 140f) to listLayout(states, isSmall = true))
+        for (width in listOf(200f, 270f, 340f)) {
+            sizes[SizeF(width, 140f)] = listLayout(states, isSmall = false)
+        }
+        val rings = states.filter { !it.habit.isPaused }.map(::drawRing)
+        for (count in 2..6) {
+            sizes[SizeF(count * 58f - 6, 50f)] = strip(states, rings, count)
+        }
+        return RemoteViews(sizes)
+    }
+
+    /** The "One habit" widget: a ring, then more detail as it grows */
+    fun habit(widgetId: Int, state: HabitState?, isSignedIn: Boolean): RemoteViews {
+        if (!isSignedIn) return message(R.string.widget_signed_out, openApp())
+        if (state == null) return message(R.string.widget_habit_gone, pickHabit(widgetId))
+
+        val ring = drawRing(state)
+        fun views(layout: Int) = RemoteViews(context.packageName, layout).apply {
+            setImageViewBitmap(R.id.ring, ring)
+            setContentDescription(R.id.ring, describe(state))
+            setTextViewText(R.id.name, state.habit.name)
+            setTextViewText(R.id.detail, detail(state))
+            setOnClickPendingIntent(android.R.id.background, openApp())
+            setOnClickPendingIntent(R.id.ring, toggleOrOpen(state))
+        }
+
+        // The launcher changes the old views and does not start again. So each
+        // layout must set every visibility, and must remove old child views
+        val small = views(R.layout.widget_habit_small).apply {
+            setViewVisibility(R.id.detail, View.GONE)
+        }
+        val square = views(R.layout.widget_habit_small).apply {
+            setViewVisibility(R.id.detail, View.VISIBLE)
+        }
+        val wide = views(R.layout.widget_habit_wide).apply {
+            setViewVisibility(R.id.days, View.GONE)
+        }
+        val week = views(R.layout.widget_habit_wide).apply {
+            setViewVisibility(R.id.days, if (state.habit.isPaused) View.GONE else View.VISIBLE)
+            removeAllViews(R.id.days)
+            for (daysAgo in 6L downTo 0L) {
+                addView(R.id.days, day(state, state.today.minusDays(daysAgo)))
+            }
+        }
+        return RemoteViews(
+            mapOf(
+                SizeF(50f, 50f) to small,
+                SizeF(110f, 130f) to square,
+                SizeF(160f, 50f) to wide,
+                SizeF(220f, 136f) to week,
+            ),
+        )
+    }
+
+    private fun listLayout(states: List<HabitState>, isSmall: Boolean): RemoteViews {
+        val active = states.filter { !it.habit.isPaused }
+        val left = active.count { !it.isLoggedToday }
+        val date = DateTimeFormatter.ofPattern(if (isSmall) "EEE" else "EEEE, MMM d", Locale.US)
+
+        val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true)
+        active.forEachIndexed { i, state -> items.addItem(i.toLong(), row(state, isSmall)) }
+
+        return RemoteViews(context.packageName, R.layout.widget_list).apply {
+            setTextViewText(R.id.title, date.format(states.first().today))
+            setTextViewText(
+                R.id.summary,
+                if (left == 0) context.getString(R.string.widget_all_done)
+                else context.getString(R.string.widget_left, left),
+            )
+            setRemoteAdapter(R.id.list, items.build())
+            setPendingIntentTemplate(R.id.list, rowTemplate())
+            setOnClickPendingIntent(android.R.id.background, openApp())
+        }
+    }
+
+    private fun row(state: HabitState, isSmall: Boolean): RemoteViews {
+        val layout = if (isSmall) R.layout.widget_row_small else R.layout.widget_row
+        return RemoteViews(context.packageName, layout).apply {
+            setTextViewText(R.id.name, state.habit.name)
+            setImageViewResource(
+                R.id.check,
+                if (state.isLoggedToday) R.drawable.widget_check_on else R.drawable.widget_check_off,
+            )
+            setContentDescription(R.id.check, describe(state))
+            setOnClickFillInIntent(R.id.row, HabitWidgets.toggleFillIn(state.habit.id))
+            if (!isSmall) {
+                setTextViewText(R.id.detail, rowDetail(state))
+                setProgressBar(R.id.bar, 100, Math.round(state.health).toInt(), false)
+                setColorStateList(
+                    R.id.bar,
+                    "setProgressTintList",
+                    ColorStateList.valueOf(healthColor(state.health)),
+                )
+            }
+        }
+    }
+
+    private fun strip(
+        states: List<HabitState>,
+        rings: List<Bitmap>,
+        count: Int,
+    ): RemoteViews {
+        val active = states.filter { !it.habit.isPaused }
+        return RemoteViews(context.packageName, R.layout.widget_strip).apply {
+            setOnClickPendingIntent(android.R.id.background, openApp())
+            removeAllViews(android.R.id.background)
+            active.zip(rings).take(count).forEach { (state, ring) ->
+                val item = RemoteViews(context.packageName, R.layout.widget_ring).apply {
+                    setImageViewBitmap(R.id.ring, ring)
+                    setContentDescription(R.id.ring, describe(state))
+                    setTextViewText(R.id.name, state.habit.name)
+                    setOnClickPendingIntent(R.id.item, toggleOrOpen(state))
+                }
+                addView(android.R.id.background, item)
+            }
+        }
+    }
+
+    private fun day(state: HabitState, day: LocalDate): RemoteViews =
+        RemoteViews(context.packageName, R.layout.widget_day).apply {
+            val isLogged = state.isLogged(day)
+            val name = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
+            setTextViewText(R.id.name, name.take(1))
+            setImageViewResource(
+                R.id.check,
+                when {
+                    isLogged -> R.drawable.widget_day_on
+                    day == state.today -> R.drawable.widget_day_today
+                    else -> R.drawable.widget_day_off
+                },
+            )
+            setContentDescription(
+                R.id.check,
+                context.getString(if (isLogged) R.string.widget_logged else R.string.widget_log, name),
+            )
+            setOnClickPendingIntent(
+                R.id.item,
+                HabitWidgets.toggleIntent(context, state.habit.id, day),
+            )
+        }
+
+    private fun message(text: Int, onClick: PendingIntent): RemoteViews =
+        RemoteViews(context.packageName, R.layout.widget_message).apply {
+            setTextViewText(android.R.id.background, context.getString(text))
+            setOnClickPendingIntent(android.R.id.background, onClick)
+        }
+
+    private fun describe(state: HabitState): String = context.getString(
+        if (state.isLoggedToday) R.string.widget_logged else R.string.widget_log,
+        state.habit.name,
+    )
+
+    private fun detail(state: HabitState): String = when {
+        state.habit.isPaused -> context.getString(R.string.widget_paused)
+        state.habit.isDaily -> "${Math.round(state.health)}% health"
+        else -> "${state.weekLogs} of ${state.habit.frequencyCount} this week"
+    }
+
+    private fun rowDetail(state: HabitState): String {
+        val health = "${Math.round(state.health)}%"
+        if (state.habit.isDaily) return health
+        return "${state.weekLogs}/${state.habit.frequencyCount}  ·  $health"
+    }
+
+    private fun toggleOrOpen(state: HabitState): PendingIntent =
+        if (state.habit.isPaused) openApp()
+        else HabitWidgets.toggleIntent(context, state.habit.id, day = null)
+
+    /** A list needs one shared intent. Android adds the habit of the row to it */
+    private fun rowTemplate(): PendingIntent {
+        val intent = Intent(context, WidgetReceiver::class.java)
+            .setAction(WidgetReceiver.ACTION_TOGGLE)
+        return PendingIntent.getBroadcast(context, 1, intent, PendingIntent.FLAG_MUTABLE)
+    }
+
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun pickHabit(widgetId: Int): PendingIntent = PendingIntent.getActivity(
+        context,
+        widgetId,
+        Intent(context, HabitPickerActivity::class.java)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+}

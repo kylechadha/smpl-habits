@@ -3,113 +3,68 @@ import '../models/habit.dart';
 import '../models/log.dart';
 import 'date_utils.dart';
 
-/// Core parameters for health calculation
+/// Core parameters for the health calculation.
+/// The home screen widgets use a Kotlin copy of this file:
+/// android/app/src/main/kotlin/com/smpltracker/smpl_tracker/widget/Health.kt
+/// Change both. test/fixtures/health_cases.tsv tests both.
+const int healthWindowDays = 89;
 const int gracePeriodDaily = 1;
 const double baseDecayRate = 5.0;
-const double decayAcceleration = 1.1;  // Gentle acceleration: 10% increase per consecutive miss
+const double decayAcceleration = 1.1; // Each miss in a row costs 10% more
+const double weeklyMissWeight = 0.5; // A miss costs a weekly habit half
 const double maxHealth = 100.0;
 const double minHealth = 0.0;
 
-/// Normalize a DateTime to midnight (strips time component)
-DateTime _toMidnight(DateTime date) => DateTime(date.year, date.month, date.day);
-
-/// Count logs within a date range (inclusive)
-int _countWeekLogs(List<Log> logs, String startDate, String endDate) {
-  return logs.where((log) =>
-      log.loggedDate.compareTo(startDate) >= 0 &&
-      log.loggedDate.compareTo(endDate) <= 0).length;
-}
-
-/// Calculate the current health for a habit based on its logs.
+/// Calculate the current health of a habit from its logs.
+///
+/// Each week has a target number of logs. The other days are rest days. A
+/// daily habit has no rest days. Each day does one thing:
+/// - A logged day adds health, until the week meets its target
+/// - An unlogged day uses a rest day, if the week has one left
+/// - Any other unlogged day is a miss, and takes health
+///
+/// Today is not over, so it can add health but it can never take health.
 /// [today] can be provided for testing; defaults to getCurrentDay().
 double calculateHealth(Habit habit, List<Log> logs, {DateTime? today}) {
-  final loggedDates = logs.map((l) => l.loggedDate).toSet();
+  final lastDay = today ?? getCurrentDay();
+  final startDay = addDays(habit.healthStartDate, 0);
+  final graceEnd = addDays(startDay, _gracePeriod(habit));
+  final loggedDates = logs.map((log) => log.loggedDate).toSet();
+  bool isLogged(DateTime day) => loggedDates.contains(formatDateForStorage(day));
 
-  double health = 100.0;
-  today ??= getCurrentDay();
-  final gracePeriod = habit.isDaily ? gracePeriodDaily : (7 / habit.frequencyCount).ceil();
-  final createdDay = _toMidnight(habit.healthStartDate);
+  final weeklyTarget = habit.isDaily ? 7 : habit.frequencyCount;
+  final logWeight = habit.isDaily ? 1.0 : 1.0 / habit.frequencyCount;
+  final missWeight = habit.isDaily ? 1.0 : weeklyMissWeight;
 
-  // Walk FORWARD through time (oldest to newest) over 90 days
+  double health = maxHealth;
   int consecutiveMisses = 0;
+  var weekStart = getWeekStart(addDays(lastDay, -healthWindowDays));
 
-  for (int daysAgo = 89; daysAgo >= 0; daysAgo--) {
-    final date = today.subtract(Duration(days: daysAgo));
-    // Normalize to midnight to avoid DST issues
-    final dateMidnightNorm = _toMidnight(date);
-    // Skip days before the habit was created
-    if (dateMidnightNorm.isBefore(createdDay)) continue;
-    final dateStr = formatDateForStorage(dateMidnightNorm);
+  for (; !weekStart.isAfter(lastDay); weekStart = addDays(weekStart, 7)) {
+    final week = [for (int i = 0; i < 7; i++) addDays(weekStart, i)];
+    final activeDays = week.where((day) => !day.isBefore(startDay)).toList();
+    final earlyLogs =
+        week.where((day) => day.isBefore(startDay) && isLogged(day)).length;
 
-    final wasLogged = loggedDates.contains(dateStr);
-    final daysSinceCreation = dateMidnightNorm.difference(createdDay).inDays;
+    // A week that starts late cannot need more logs than it has days
+    int logsNeeded = max(0, min(weeklyTarget - earlyLogs, activeDays.length));
+    int restDays = activeDays.length - logsNeeded;
 
-    if (habit.isDaily) {
-      // Daily habit: check each day
-      if (wasLogged) {
-        health = min(maxHealth, health + _recoveryAmount(health));
+    for (final day in activeDays) {
+      if (day.isAfter(lastDay)) break;
+
+      if (isLogged(day)) {
+        if (logsNeeded == 0) continue;
+        logsNeeded--;
         consecutiveMisses = 0;
-      } else if (daysSinceCreation > gracePeriod) {
-        // Only decay after grace period from creation
+        health = min(maxHealth, health + _recoveryAmount(health) * logWeight);
+      } else if (day == lastDay || !day.isAfter(graceEnd)) {
+        continue;
+      } else if (restDays > 0) {
+        restDays--;
+      } else {
         consecutiveMisses++;
-        health = max(minHealth, health - _decayAmount(consecutiveMisses));
-      }
-    } else {
-      // Weekly habit: check at end of each week + mid-week provisional decay
-      final weekStart = getWeekStart(dateMidnightNorm);
-      final weekEnd = getWeekEnd(dateMidnightNorm);
-
-      // Normalize to calendar dates (ignoring time) for comparison
-      // This avoids DST bugs where subtract(Duration) can leave fractional hours
-      final weekEndMidnight = _toMidnight(weekEnd);
-      final weekStartMidnight = _toMidnight(weekStart);
-
-      if (dateMidnightNorm == weekEndMidnight) {
-        // Completed week: evaluate fully
-        final weekStartStr = formatDateForStorage(weekStartMidnight);
-        final weekEndStr = formatDateForStorage(weekEndMidnight);
-        final weekLogs = _countWeekLogs(logs, weekStartStr, weekEndStr);
-
-        if (weekLogs >= habit.frequencyCount) {
-          // Met target - recover (no bonus for extra logs)
-          // Only recover after grace period
-          if (daysSinceCreation > gracePeriod) {
-            health = min(maxHealth, health + _recoveryAmount(health));
-          }
-          consecutiveMisses = 0;
-        } else if (daysSinceCreation > gracePeriod) {
-          // Missed target - decay based on how short
-          final missed = habit.frequencyCount - weekLogs;
-          for (int i = 0; i < missed; i++) {
-            consecutiveMisses++;
-            health = max(minHealth, health - _decayAmount(consecutiveMisses) * 0.5);
-          }
-        }
-      } else if (daysAgo == 0 && (dateMidnightNorm == weekStartMidnight || dateMidnightNorm.isAfter(weekStartMidnight))) {
-        // Current week (including Sunday): apply provisional mid-week penalty
-        // Fixed: now includes Sunday (when date == weekStart) to ensure health updates continuously
-        final weekStartStr = formatDateForStorage(weekStartMidnight);
-        final todayStr = formatDateForStorage(dateMidnightNorm);
-        final weekLogs = _countWeekLogs(logs, weekStartStr, todayStr);
-
-        if (weekLogs >= habit.frequencyCount) {
-          // Already met target mid-week - recover
-          // Only recover after grace period
-          if (daysSinceCreation > gracePeriod) {
-            health = min(maxHealth, health + _recoveryAmount(health));
-          }
-          consecutiveMisses = 0;
-        } else if (daysSinceCreation > gracePeriod) {
-          // Behind pace: apply small provisional penalty (only after grace period)
-          final daysElapsed = dateMidnightNorm.difference(weekStartMidnight).inDays + 1;
-          final expectedLogs = habit.frequencyCount * daysElapsed / 7.0;
-          final shortfall = (expectedLogs - weekLogs);
-
-          if (shortfall > 0) {
-            final penalty = shortfall * baseDecayRate * 0.15;
-            health = max(minHealth, health - penalty);
-          }
-        }
+        health = max(minHealth, health - _decayAmount(consecutiveMisses) * missWeight);
       }
     }
   }
@@ -117,12 +72,28 @@ double calculateHealth(Habit habit, List<Log> logs, {DateTime? today}) {
   return health;
 }
 
-/// Accelerating decay: 5%, 7.5%, 11.25%, ...
+/// Count the logs in the week of [today]
+int countWeekLogs(List<Log> logs, DateTime today) {
+  final start = formatDateForStorage(getWeekStart(today));
+  final end = formatDateForStorage(getWeekEnd(today));
+  return logs
+      .where((log) =>
+          log.loggedDate.compareTo(start) >= 0 &&
+          log.loggedDate.compareTo(end) <= 0)
+      .length;
+}
+
+/// Days after the start when a miss is free. Less frequent habits get more
+int _gracePeriod(Habit habit) {
+  return habit.isDaily ? gracePeriodDaily : (7 / habit.frequencyCount).ceil();
+}
+
+/// Accelerating decay: 5%, 5.5%, 6.05%, ...
 double _decayAmount(int consecutiveMisses) {
   return baseDecayRate * pow(decayAcceleration, consecutiveMisses - 1);
 }
 
-/// Recovery inversely proportional to current health
+/// Recovery is larger when health is lower: 5% at full health, 10% at zero
 double _recoveryAmount(double currentHealth) {
-  return baseDecayRate * (1 + (100 - currentHealth) / 100);
+  return baseDecayRate * (1 + (maxHealth - currentHealth) / 100);
 }

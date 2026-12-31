@@ -1,15 +1,26 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/habit.dart';
 
-/// Service for habit CRUD operations
+/// Service for habit CRUD operations.
+///
+/// Each write goes to the phone at once, and to the server when there is a
+/// connection. The futures complete only after the server has the write, so
+/// the UI must not wait for them.
 class HabitService {
   final String userId;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
+  /// Firestore accepts at most 500 writes in one batch
+  static const _maxBatchSize = 500;
+
   HabitService(this.userId);
 
+  DocumentReference<Map<String, dynamic>> get _userDoc {
+    return _firestore.collection('users').doc(userId);
+  }
+
   CollectionReference<Map<String, dynamic>> get _habitsCollection {
-    return _firestore.collection('users').doc(userId).collection('habits');
+    return _userDoc.collection('habits');
   }
 
   /// Watch all habits for the user, ordered by sort_order
@@ -21,117 +32,83 @@ class HabitService {
   }
 
   /// Create a new habit
-  /// Note: sortOrder is not atomic; concurrent creates may collide but
-  /// reorderHabits() can fix ordering. Acceptable for single-user app.
-  Future<Habit> createHabit({
+  Future<void> createHabit({
     required String name,
     required String frequencyType,
     required int frequencyCount,
-  }) async {
-    // Use max existing sort_order + 1 to avoid collisions after deletions
-    final snapshot = await _habitsCollection
-        .orderBy('sort_order', descending: true)
-        .limit(1)
-        .get();
-    final sortOrder = snapshot.docs.isEmpty
-        ? 0
-        : (snapshot.docs.first.data()['sort_order'] as int? ?? 0) + 1;
-
-    final now = DateTime.now();
-    final docRef = await _habitsCollection.add({
+    required int sortOrder,
+  }) {
+    final now = Timestamp.now();
+    return _habitsCollection.doc().set({
       'name': name,
       'frequency_type': frequencyType,
       'frequency_count': frequencyCount,
       'sort_order': sortOrder,
-      'created_at': Timestamp.fromDate(now),
-      'updated_at': Timestamp.fromDate(now),
+      'created_at': now,
+      'updated_at': now,
     });
-
-    return Habit(
-      id: docRef.id,
-      name: name,
-      frequencyType: frequencyType,
-      frequencyCount: frequencyCount,
-      sortOrder: sortOrder,
-      createdAt: now,
-      updatedAt: now,
-    );
   }
 
-  /// Update an existing habit
-  Future<void> updateHabit({
-    required String habitId,
-    String? name,
-    String? frequencyType,
-    int? frequencyCount,
-  }) async {
-    final updates = <String, dynamic>{
-      'updated_at': FieldValue.serverTimestamp(),
-    };
-
-    if (name != null) updates['name'] = name;
-    if (frequencyType != null) updates['frequency_type'] = frequencyType;
-    if (frequencyCount != null) updates['frequency_count'] = frequencyCount;
-
-    await _habitsCollection.doc(habitId).update(updates);
-  }
-
-  /// Reset health score (sets healthResetAt to now, keeping all logs)
-  Future<void> resetHealth(String habitId) async {
-    await _habitsCollection.doc(habitId).update({
-      'health_reset_at': Timestamp.fromDate(DateTime.now()),
+  /// Update an existing habit. A new frequency starts health again at 100%,
+  /// because the old days had a different target.
+  Future<void> updateHabit(
+    Habit habit, {
+    required String name,
+    required String frequencyType,
+    required int frequencyCount,
+  }) {
+    final isNewFrequency = frequencyType != habit.frequencyType ||
+        frequencyCount != habit.frequencyCount;
+    return _habitsCollection.doc(habit.id).update({
+      'name': name,
+      'frequency_type': frequencyType,
+      'frequency_count': frequencyCount,
+      if (isNewFrequency) 'health_reset_at': Timestamp.now(),
       'updated_at': FieldValue.serverTimestamp(),
     });
   }
 
-  /// Toggle pause state for a habit
-  Future<void> togglePause(String habitId, {required bool isPaused}) async {
-    final updates = <String, dynamic>{
+  /// Reset health to 100% from today. All logs stay.
+  Future<void> resetHealth(String habitId) {
+    return _habitsCollection.doc(habitId).update({
+      'health_reset_at': Timestamp.now(),
+      'updated_at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Pause or resume a habit. A resumed habit starts again at 100%.
+  Future<void> setPaused(String habitId, {required bool isPaused}) {
+    return _habitsCollection.doc(habitId).update({
       'is_paused': isPaused,
+      if (!isPaused) 'health_reset_at': Timestamp.now(),
       'updated_at': FieldValue.serverTimestamp(),
-    };
-    // When unpausing, reset health so it starts fresh
-    if (!isPaused) {
-      updates['health_reset_at'] = Timestamp.fromDate(DateTime.now());
-    }
-    await _habitsCollection.doc(habitId).update(updates);
+    });
   }
 
-  /// Delete a habit and all its logs (logs first to avoid orphans)
-  Future<void> deleteHabit(String habitId) async {
-    // Delete logs first to avoid orphaned data if interrupted
-    final logsCollection =
-        _firestore.collection('users').doc(userId).collection('logs');
-    QuerySnapshot<Map<String, dynamic>> snapshot;
-    do {
-      snapshot = await logsCollection
-          .where('habit_id', isEqualTo: habitId)
-          .limit(500)
-          .get();
-      if (snapshot.docs.isNotEmpty) {
-        final batch = _firestore.batch();
-        for (final doc in snapshot.docs) {
-          batch.delete(doc.reference);
-        }
-        await batch.commit();
-      }
-    } while (snapshot.docs.isNotEmpty);
-
-    // Then delete the habit
-    await _habitsCollection.doc(habitId).delete();
+  /// Delete a habit and all its logs
+  Future<void> deleteHabit(String habitId, Iterable<String> logIds) async {
+    final docs = [
+      _habitsCollection.doc(habitId),
+      for (final id in logIds) _userDoc.collection('logs').doc(id),
+    ];
+    final commits = <Future<void>>[];
+    for (int i = 0; i < docs.length; i += _maxBatchSize) {
+      final batch = _firestore.batch();
+      docs.skip(i).take(_maxBatchSize).forEach(batch.delete);
+      commits.add(batch.commit());
+    }
+    await Future.wait(commits);
   }
 
   /// Update sort order for multiple habits
-  Future<void> reorderHabits(List<String> habitIds) async {
+  Future<void> reorderHabits(List<String> habitIds) {
     final batch = _firestore.batch();
-
     for (int i = 0; i < habitIds.length; i++) {
       batch.update(_habitsCollection.doc(habitIds[i]), {
         'sort_order': i,
         'updated_at': FieldValue.serverTimestamp(),
       });
     }
-
-    await batch.commit();
+    return batch.commit();
   }
 }

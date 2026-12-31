@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_list_name">All habits</string>
+    <string name="widget_list_description">See and log every habit. Make it one row high for a strip of rings.</string>
+    <string name="widget_habit_name">One habit</string>
+    <string name="widget_habit_description">The health of one habit. Tap the ring to log today.</string>
+    <string name="widget_signed_out">Open Smpl to sign in</string>
+    <string name="widget_no_habits">Open Smpl to add a habit</string>
+    <string name="widget_habit_gone">Tap to choose a habit</string>
+    <string name="widget_paused">Paused</string>
+    <string name="widget_all_done">All done</string>
+    <string name="widget_left">%d left</string>
+    <string name="widget_choose">Choose a habit</string>
+    <string name="widget_log">Log %s</string>
+    <string name="widget_logged">%s is logged</string>
+    <!-- Samples for the widget picker -->
+    <string name="widget_sample_1">Exercise</string>
+    <string name="widget_sample_2">Read</string>
+    <string name="widget_sample_3">Meditate</string>
+</resources>

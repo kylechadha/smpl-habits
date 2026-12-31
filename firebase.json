@@ -10,15 +10,19 @@
           "appId": "1:1073567839720:android:407074413de06374ae605d",
           "fileOutput": "android/app/google-services.json"
         }
-      },
-      "dart": {
-        "lib/firebase_options.dart": {
-          "projectId": "smpl-tracker",
-          "configurations": {
-            "android": "1:1073567839720:android:407074413de06374ae605d"
-          }
-        }
       }
     }
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true
   }
 }

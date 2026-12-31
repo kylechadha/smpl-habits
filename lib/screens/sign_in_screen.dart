@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/auth_provider.dart';
+import '../theme.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
@@ -23,9 +24,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       final authService = ref.read(authServiceProvider);
       await authService.signInWithGoogle();
     } catch (e) {
-      setState(() {
-        _error = 'Sign in failed. Please try again.';
-      });
+      if (mounted) {
+        setState(() {
+          _error = 'Sign in failed. Please try again.';
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -37,8 +40,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FA),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -48,20 +52,20 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             children: [
               Text(
                 'smpl',
-                style: TextStyle(fontFamily: 'Inter',
+                style: TextStyle(
                   fontSize: 48,
                   fontWeight: FontWeight.w700,
-                  color: const Color(0xFF1A1A2E),
+                  color: colors.text,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
                 'A simple habit tracker',
-                style: TextStyle(fontFamily: 'Inter',
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w500,
-                  color: const Color(0xFF6B7280),
+                  color: colors.textSecondary,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -70,14 +74,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+                    color: AppColors.red.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     _error!,
-                    style: TextStyle(fontFamily: 'Inter',
+                    style: TextStyle(
                       fontSize: 14,
-                      color: const Color(0xFFEF4444),
+                      color: AppColors.red,
                     ),
                     textAlign: TextAlign.center,
                   ),
@@ -89,9 +93,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 child: ElevatedButton(
                   onPressed: _isLoading ? null : _signIn,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1A1A2E),
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: const Color(0xFFE5E7EB),
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.onPrimary,
+                    disabledBackgroundColor: colors.empty,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -109,7 +113,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         )
                       : Text(
                           'Sign in with Google',
-                          style: TextStyle(fontFamily: 'Inter',
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),

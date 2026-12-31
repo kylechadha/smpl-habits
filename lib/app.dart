@@ -1,9 +1,11 @@
 import 'dart:ui' show PointerDeviceKind;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'providers/auth_provider.dart';
 import 'screens/sign_in_screen.dart';
 import 'screens/home_screen.dart';
+import 'theme.dart';
 
 /// Allows ADB touch input (PointerDeviceKind.unknown) to register in scrollables
 class _AppScrollBehavior extends MaterialScrollBehavior {
@@ -25,31 +27,21 @@ class SmplTrackerApp extends ConsumerWidget {
       title: 'smpl tracker',
       debugShowCheckedModeBanner: false,
       scrollBehavior: _AppScrollBehavior(),
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1A1A2E),
-          brightness: Brightness.light,
-        ),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Theme.of(context).brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
+        child: child!,
       ),
       home: authState.when(
-        data: (user) {
-          if (user == null) {
-            return const SignInScreen();
-          }
-          return const HomeScreen();
-        },
-        loading: () => const Scaffold(
-          backgroundColor: Color(0xFFF7F8FA),
-          body: Center(
-            child: CircularProgressIndicator(),
-          ),
-        ),
+        data: (user) =>
+            user == null ? const SignInScreen() : const HomeScreen(),
+        // The saved login loads in milliseconds. A spinner would only flash
+        loading: () => const Scaffold(),
         error: (error, stack) => Scaffold(
-          backgroundColor: const Color(0xFFF7F8FA),
-          body: Center(
-            child: Text('Error: $error'),
-          ),
+          body: Center(child: Text('Error: $error')),
         ),
       ),
     );

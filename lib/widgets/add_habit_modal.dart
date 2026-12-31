@@ -1,6 +1,9 @@
-import 'package:flutter/material.dart';
+import 'dart:math';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/habits_provider.dart';
+import '../theme.dart';
+import 'confirm_dialog.dart';
 import 'habit_form_fields.dart';
 
 /// Bottom sheet modal for adding a new habit
@@ -15,11 +18,6 @@ class _AddHabitModalState extends ConsumerState<AddHabitModal> {
   final _nameController = TextEditingController();
   String _frequencyType = 'weekly';
   int _weeklyCount = 5;
-  bool _isLoading = false;
-
-  bool get _canSave =>
-      _nameController.text.trim().isNotEmpty &&
-      _nameController.text.length <= 50;
 
   @override
   void dispose() {
@@ -27,98 +25,47 @@ class _AddHabitModalState extends ConsumerState<AddHabitModal> {
     super.dispose();
   }
 
-  Future<void> _save() async {
-    if (!_canSave) return;
+  void _save() {
+    final service = ref.read(habitServiceProvider);
+    if (service == null) return;
 
-    setState(() => _isLoading = true);
-
-    try {
-      final habitService = ref.read(habitServiceProvider);
-      if (habitService == null) return;
-
-      await habitService.createHabit(
-        name: _nameController.text.trim(),
-        frequencyType: _frequencyType,
-        frequencyCount: _frequencyType == 'daily' ? 1 : _weeklyCount,
-      );
-
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to create habit')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
+    // The highest sort order plus 1 avoids duplicates after a delete
+    final habits = ref.read(habitsProvider).value ?? [];
+    final write = service.createHabit(
+      name: _nameController.text.trim(),
+      frequencyType: _frequencyType,
+      frequencyCount: _frequencyType == 'daily' ? 1 : _weeklyCount,
+      sortOrder: habits.fold(-1, (last, h) => max(last, h.sortOrder)) + 1,
+    );
+    reportFailure(context, write, 'Could not create the habit');
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 12,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              buildDragHandle(),
-              const SizedBox(height: 20),
-              Text(
-                'New habit',
-                style: TextStyle(fontFamily: 'Inter',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF1A1A2E),
-                ),
-              ),
-              const SizedBox(height: 24),
-              buildFieldLabel('NAME'),
-              const SizedBox(height: 8),
-              buildNameInput(
-                controller: _nameController,
-                onChanged: () => setState(() {}),
-              ),
-              const SizedBox(height: 24),
-              buildFieldLabel('FREQUENCY'),
-              const SizedBox(height: 8),
-              buildFrequencyToggle(
-                selectedType: _frequencyType,
-                onChanged: (value) => setState(() => _frequencyType = value),
-              ),
-              if (_frequencyType == 'weekly') ...[
-                const SizedBox(height: 16),
-                buildWeeklyPicker(
-                  selectedCount: _weeklyCount,
-                  onChanged: (count) => setState(() => _weeklyCount = count),
-                ),
-              ],
-              const SizedBox(height: 32),
-              buildSaveButton(
-                label: 'Save habit',
-                canSave: _canSave,
-                isLoading: _isLoading,
-                onPressed: _save,
-              ),
-            ],
+    final colors = AppColors.of(context);
+
+    return HabitSheet(
+      children: [
+        Text(
+          'New habit',
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: colors.text,
           ),
         ),
-      ),
+        const SizedBox(height: 24),
+        HabitForm(
+          nameController: _nameController,
+          frequencyType: _frequencyType,
+          weeklyCount: _weeklyCount,
+          onTypeChanged: (type) => setState(() => _frequencyType = type),
+          onCountChanged: (count) => setState(() => _weeklyCount = count),
+          saveLabel: 'Save habit',
+          onSave: _save,
+        ),
+      ],
     );
   }
 }

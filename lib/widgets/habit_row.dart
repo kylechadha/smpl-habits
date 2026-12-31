@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/habit.dart';
+import '../theme.dart';
 
 /// A single habit card showing name and health bar
 class HabitRow extends StatelessWidget {
@@ -22,15 +23,25 @@ class HabitRow extends StatelessWidget {
     this.dragHandle,
   });
 
+  String get _semanticLabel {
+    if (habit.isPaused) return '${habit.name}: paused';
+    final week = habit.isWeekly
+        ? ', $weeklyLogsCount of ${habit.frequencyCount} this week'
+        : '';
+    return '${habit.name}: ${health.round()}% health$week';
+  }
+
   /// Subtle dimming for completed or paused habits
   double get _dimAlpha => (isLoggedToday || habit.isPaused) ? 0.5 : 1.0;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.card,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -46,7 +57,11 @@ class HabitRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           onLongPress: onLongPress,
-          child: Padding(
+          child: Semantics(
+            label: _semanticLabel,
+            checked: isLoggedToday,
+            excludeSemantics: true,
+            child: Padding(
             padding: const EdgeInsets.only(left: 12, right: 16, top: 14, bottom: 14),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -84,10 +99,10 @@ class HabitRow extends StatelessWidget {
                           Flexible(
                             child: Text(
                               habit.name,
-                              style: TextStyle(fontFamily: 'Inter',
+                              style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
-                                color: Color.fromRGBO(26, 26, 46, _dimAlpha),
+                                color: colors.text.withValues(alpha: _dimAlpha),
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -98,15 +113,15 @@ class HabitRow extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF3F4F6),
+                                color: colors.track,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 'PAUSED',
-                                style: TextStyle(fontFamily: 'Inter',
+                                style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF9CA3AF),
+                                  color: colors.textMuted,
                                 ),
                               ),
                             ),
@@ -114,17 +129,17 @@ class HabitRow extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (habit.isWeekly && !habit.isPaused) _buildWeeklyPips(),
+                    if (habit.isWeekly && !habit.isPaused) _buildWeeklyPips(colors),
                   ],
                 ),
                 const SizedBox(height: 8),
                 if (habit.isPaused)
                   Text(
-                    'Paused — long press to resume',
-                    style: TextStyle(fontFamily: 'Inter',
+                    'Long press to resume',
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
-                      color: const Color(0xFF9CA3AF),
+                      color: colors.textMuted,
                     ),
                   )
                 else
@@ -133,16 +148,16 @@ class HabitRow extends StatelessWidget {
                       Expanded(
                         child: Opacity(
                           opacity: _dimAlpha,
-                          child: _buildHealthBar(),
+                          child: _buildHealthBar(colors),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Text(
                         '${health.round()}%',
-                        style: TextStyle(fontFamily: 'Inter',
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: _getHealthColor().withValues(alpha: _dimAlpha),
+                          color: healthColors(health).$1.withValues(alpha: _dimAlpha),
                         ),
                       ),
                     ],
@@ -152,6 +167,7 @@ class HabitRow extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ),
@@ -163,7 +179,7 @@ class HabitRow extends StatelessWidget {
       width: 22,
       height: 22,
       decoration: const BoxDecoration(
-        color: Color(0xFF10B981),
+        color: AppColors.green,
         shape: BoxShape.circle,
       ),
       child: const Icon(
@@ -174,7 +190,7 @@ class HabitRow extends StatelessWidget {
     );
   }
 
-  Widget _buildWeeklyPips() {
+  Widget _buildWeeklyPips(AppColors colors) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -184,8 +200,8 @@ class HabitRow extends StatelessWidget {
             height: 8,
             decoration: BoxDecoration(
               color: i < weeklyLogsCount
-                  ? const Color(0xFF10B981)
-                  : const Color(0xFFE5E7EB),
+                  ? AppColors.green
+                  : colors.empty,
               shape: BoxShape.circle,
             ),
           ),
@@ -194,38 +210,42 @@ class HabitRow extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           '$weeklyLogsCount/${habit.frequencyCount}',
-          style: TextStyle(fontFamily: 'Inter',
+          style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w500,
-            color: const Color(0xFF9CA3AF),
+            color: colors.textMuted,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildHealthBar() {
+  Widget _buildHealthBar(AppColors colors) {
     final fillWidth = (health / 100).clamp(0.0, 1.0);
+    final (start, end) = healthColors(health);
 
     return Container(
       height: 6,
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F4F6),
+        color: colors.track,
         borderRadius: BorderRadius.circular(3),
       ),
-      child: FractionallySizedBox(
+      child: AnimatedFractionallySizedBox(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
         alignment: Alignment.centerLeft,
         widthFactor: fillWidth,
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: _getHealthGradient(),
+              colors: [start, end],
             ),
             borderRadius: BorderRadius.circular(3),
             boxShadow: health >= 100
                 ? [
                     BoxShadow(
-                      color: const Color(0xFF3B82F6).withValues(alpha: 0.5),
+                      color: AppColors.blue.withValues(alpha: 0.5),
                       blurRadius: 12,
                     ),
                   ]
@@ -234,25 +254,5 @@ class HabitRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  Color _getHealthColor() {
-    if (health >= 100) return const Color(0xFF3B82F6); // Blue - full health
-    if (health >= 70) return const Color(0xFF10B981); // Green - healthy
-    if (health >= 40) return const Color(0xFFF59E0B); // Yellow - warning
-    return const Color(0xFFEF4444); // Red - critical
-  }
-
-  List<Color> _getHealthGradient() {
-    if (health >= 100) {
-      return [const Color(0xFF3B82F6), const Color(0xFF60A5FA)]; // Blue
-    }
-    if (health >= 70) {
-      return [const Color(0xFF10B981), const Color(0xFF34D399)]; // Green
-    }
-    if (health >= 40) {
-      return [const Color(0xFFF59E0B), const Color(0xFFFBBF24)]; // Yellow
-    }
-    return [const Color(0xFFEF4444), const Color(0xFFF87171)]; // Red
   }
 }

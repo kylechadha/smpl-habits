@@ -25,11 +25,15 @@
 - [x] Drag handle (grip dots) decoupled from long-press edit
 - [x] Design polish (outline icons, 24px, touch targets, label contrast)
 - [x] 17 new unit tests (65 total)
+- [x] Fix: health stays the same until a day is over without a log
+- [x] Fix: logs, past days, and edits work without a connection
+- [x] Rest days for weekly habits
+- [x] Home screen widgets (all habits, one habit)
+- [x] Dark mode
+- [x] Latest Flutter, Firebase, and Gradle versions
 
 ## Icebox (v2+)
-- Dark mode
 - iOS version
-- Home screen widget
 - Daily reminder notifications
 - Statistics and streaks view
 - Subtle animations (checkmark scale-in, health bar transitions)
