@@ -24,6 +24,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       final authService = ref.read(authServiceProvider);
       await authService.signInWithGoogle();
     } catch (e) {
+      debugPrint('Sign in failed: $e');
       if (mounted) {
         setState(() {
           _error = 'Sign in failed. Please try again.';

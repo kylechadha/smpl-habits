@@ -74,7 +74,7 @@ flutter test                       # Unit tests
 - Prefer wireless ADB: `adb tcpip 5555 && adb connect <phone-ip>:5555`
 - Install: `adb install -r build/app/outputs/flutter-apk/app-release.apk`. Never uninstall first: logs that are not synced yet are only on the phone
 - Run `adb usb` after the install. It closes the network debug port
-- The APK must have the same debug key as the installed app, and Firebase must know its SHA-1
+- The APK must have the same debug key as the installed app, and Firebase must know its SHA-1. Add the SHA-1 in two places: the Firebase Android app, and the Android restrictions of the API key in Google Cloud. Without the second one, Google Sign-In fails after the account picker
 
 ### Firebase
 - Project ID: `smpl-tracker`
