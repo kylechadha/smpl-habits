@@ -5,11 +5,10 @@ import '../utils/date_utils.dart';
 /// All logs of a user, grouped by habit ID
 class UserLogs {
   final Map<String, List<Log>> byHabit;
-  final bool hasPendingWrites;
 
-  const UserLogs(this.byHabit, {required this.hasPendingWrites});
+  const UserLogs(this.byHabit);
 
-  static const empty = UserLogs({}, hasPendingWrites: false);
+  static const empty = UserLogs({});
 }
 
 /// Service for habit log operations
@@ -25,18 +24,19 @@ class LogService {
 
   /// Watch all logs with one listener
   Stream<UserLogs> watchLogs() {
-    return _logsCollection.snapshots(includeMetadataChanges: true).map((snapshot) {
+    return _logsCollection.snapshots().map((snapshot) {
       final byHabit = <String, List<Log>>{};
       for (final doc in snapshot.docs) {
         final log = Log.fromFirestore(doc);
         (byHabit[log.habitId] ??= []).add(log);
       }
-      return UserLogs(
-        byHabit,
-        hasPendingWrites: snapshot.metadata.hasPendingWrites,
-      );
+      return UserLogs(byHabit);
     });
   }
+
+  /// Completes when the server has every write that is now on the phone.
+  /// Snapshot metadata cannot tell this, because it does not show removed logs.
+  Future<void> waitForSync() => _firestore.waitForPendingWrites();
 
   /// Save or remove the log of one day.
   ///

@@ -22,7 +22,15 @@ final habitLogsProvider = Provider.family<List<Log>, String>((ref, habitId) {
   return ref.watch(logsProvider).value?.byHabit[habitId] ?? const [];
 });
 
-/// True while a log is on the phone but not yet on the server
-final hasUnsyncedLogsProvider = Provider<bool>((ref) {
-  return ref.watch(logsProvider).value?.hasPendingWrites ?? false;
+/// True while a change is on the phone but not yet on the server. Each new
+/// set of logs starts a new check.
+final hasUnsyncedLogsProvider = StreamProvider<bool>((ref) async* {
+  final service = ref.watch(logServiceProvider);
+  if (service == null || ref.watch(logsProvider).value == null) {
+    yield false;
+    return;
+  }
+  yield true;
+  await service.waitForSync();
+  yield false;
 });

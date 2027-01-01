@@ -76,8 +76,10 @@ object HabitStore {
             name = doc.getString("name").orEmpty(),
             isDaily = doc.getString("frequency_type") != "weekly",
             frequencyCount = doc.getLong("frequency_count")?.toInt() ?: 1,
-            healthStart = (start ?: Timestamp.now()).toDate().toInstant()
-                .atZone(ZoneId.systemDefault()).toLocalDate(),
+            healthStart = currentDay(
+                (start ?: Timestamp.now()).toDate().toInstant()
+                    .atZone(ZoneId.systemDefault()).toLocalDateTime(),
+            ),
             isPaused = doc.getBoolean("is_paused") ?: false,
         )
     }

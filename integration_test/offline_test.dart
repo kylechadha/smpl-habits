@@ -24,6 +24,15 @@ void main() {
     expect(condition(), isTrue, reason: reason);
   }
 
+  bool saysUnsynced(WidgetTester tester) =>
+      tester
+          .widget<AnimatedOpacity>(find.ancestor(
+            of: find.text('Saved on phone'),
+            matching: find.byType(AnimatedOpacity),
+          ))
+          .opacity ==
+      1;
+
   testWidgets('everything works without a connection, then syncs', (tester) async {
     final id = 'user-${DateTime.now().millisecondsSinceEpoch}';
     final user = await signInTestUser(id);
@@ -60,16 +69,8 @@ void main() {
     await waitFor(tester, seesCheck, 'Today is logged without a connection');
 
     // The message comes only when a sync takes long
-    await waitFor(
-      tester,
-      () => tester
-          .widget<AnimatedOpacity>(find.ancestor(
-            of: find.text('Saved on phone'),
-            matching: find.byType(AnimatedOpacity),
-          ))
-          .opacity == 1,
-      'The app says that the log is only on the phone',
-    );
+    await waitFor(tester, () => saysUnsynced(tester),
+        'The app says that the log is only on the phone');
 
     // Log yesterday from the drawer
     await tester.drag(find.text('Run'), const Offset(-350, 0));
@@ -107,8 +108,15 @@ void main() {
         .get(const GetOptions(source: Source.server));
     expect(habits.docs.map((doc) => doc['name']).toSet(), {'Run', 'Swim'});
 
-    // Delete a habit without a connection. Its logs go too
+    await waitFor(tester, () => !saysUnsynced(tester), 'All logs are synced');
+
+    // Remove the log of yesterday without a connection. The drawer is still open
     await firestore.disableNetwork();
+    await tester.tap(find.text(formatWeekday(addDays(getCurrentDay(), -1))));
+    await waitFor(tester, () => saysUnsynced(tester),
+        'The app says that the removal is only on the phone');
+
+    // Delete a habit without a connection. Its logs go too
     await tester.tap(find.text('Swim'));
     await tester.pumpAndSettle();
     await tester.longPress(find.text('Swim'));
@@ -121,6 +129,6 @@ void main() {
     await firestore.enableNetwork();
     await firestore.waitForPendingWrites();
     final left = await serverLogs.get(const GetOptions(source: Source.server));
-    expect(left.docs.every((doc) => doc['habit_id'] == 'run'), isTrue);
+    expect(left.docs.map((doc) => doc.id), ['run_$today']);
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

@@ -129,7 +129,7 @@ class _UnsyncedLabel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isUnsynced = ref.watch(hasUnsyncedLogsProvider);
+    final isUnsynced = ref.watch(hasUnsyncedLogsProvider).value ?? false;
     final color = AppColors.of(context).textMuted;
 
     return AnimatedOpacity(

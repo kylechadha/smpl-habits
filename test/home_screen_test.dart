@@ -33,7 +33,11 @@ void main() {
         createdAt: day,
       );
 
-  Future<void> pumpHome(WidgetTester tester, UserLogs logs) async {
+  Future<void> pumpHome(
+    WidgetTester tester,
+    UserLogs logs, {
+    bool isUnsynced = false,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -43,6 +47,7 @@ void main() {
                 habit('swim', 'Swim', isPaused: true),
               ])),
           logsProvider.overrideWith((ref) => Stream.value(logs)),
+          hasUnsyncedLogsProvider.overrideWith((ref) => Stream.value(isUnsynced)),
         ],
         child: MaterialApp(
           theme: buildTheme(Brightness.light),
@@ -65,7 +70,7 @@ void main() {
       tester,
       UserLogs({
         'run': [log('run', today), log('run', addDays(today, -1))],
-      }, hasPendingWrites: false),
+      }),
     );
 
     expect(find.text('Thursday, Dec 31'), findsOneWidget);
@@ -80,7 +85,7 @@ void main() {
   });
 
   testWidgets('says when logs are only on the phone', (tester) async {
-    await pumpHome(tester, const UserLogs({}, hasPendingWrites: true));
+    await pumpHome(tester, UserLogs.empty, isUnsynced: true);
     expect(unsyncedOpacity(tester), 1);
   });
 
