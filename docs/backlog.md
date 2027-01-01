@@ -29,6 +29,7 @@
 - [x] Fix: logs, past days, and edits work without a connection
 - [x] Rest days for weekly habits
 - [x] Home screen widgets (all habits, one habit)
+- [x] One-column widget: a tall column of checks without scores
 - [x] Dark mode
 - [x] Latest Flutter, Firebase, and Gradle versions
 

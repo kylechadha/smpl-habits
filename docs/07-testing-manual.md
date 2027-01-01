@@ -82,6 +82,7 @@ Checklist for v1 MVP verification.
 - [ ] Kill the app, turn off network, tap a widget - the log is saved
 - [ ] Open the app after a widget tap from a cold start - no crash
 - [ ] Resize each widget - the layout changes
+- [ ] Make "All habits" one column wide - a column of checks without scores. Tap one to log it
 - [ ] Dark mode - the widgets change too
 - [ ] After 2am - the checks are empty again
 

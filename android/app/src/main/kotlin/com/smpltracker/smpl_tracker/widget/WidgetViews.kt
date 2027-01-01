@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.smpltracker.smpl_tracker.MainActivity
@@ -15,6 +16,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.max
+
+/** The smallest height of a check and a name of two lines, in dp */
+private const val COLUMN_ITEM_HEIGHT = 60f
 
 /**
  * Builds the widget layouts. Each widget sends one layout for each size. The
@@ -22,17 +27,34 @@ import java.util.Locale
  */
 class WidgetViews(private val context: Context) {
 
-    /** The "All habits" widget: a strip of rings, a short list, or a full list */
+    /** The "All habits" widget: a strip of rings, a column of checks, or a list */
     fun list(states: List<HabitState>?): RemoteViews {
         if (states == null) return message(R.string.widget_signed_out, openApp())
         if (states.isEmpty()) return message(R.string.widget_no_habits, openApp())
 
-        // Many widths, so that a tall widget is always closer to a list than to a strip
-        val sizes = mutableMapOf(SizeF(110f, 140f) to listLayout(states, isSmall = true))
-        for (width in listOf(200f, 270f, 340f)) {
-            sizes[SizeF(width, 140f)] = listLayout(states, isSmall = false)
-        }
-        val rings = states.filter { !it.habit.isPaused }.map(::drawRing)
+        val active = states.filter { !it.habit.isPaused }
+        val columnHeight = max(200f, active.size * COLUMN_ITEM_HEIGHT + 12)
+        val roomyHeight = max(260f, active.size * 80f + 12)
+
+        // The launcher picks the closest size. So the lists are also here as
+        // tall sizes, or a tall widget of two columns is closer to one column.
+        // Android accepts at most 16 sizes, and this is 16 with the strips
+        val smallList = listLayout(states, isSmall = true)
+        val fullList = listLayout(states, isSmall = false)
+        val sizes = mutableMapOf(
+            SizeF(40f, 50f) to columnScroll(active),
+            SizeF(40f, columnHeight) to column(active, isRoomy = false),
+            SizeF(40f, roomyHeight) to column(active, isRoomy = true),
+            SizeF(110f, 140f) to smallList,
+            SizeF(110f, columnHeight) to smallList,
+            SizeF(110f, roomyHeight) to smallList,
+            SizeF(200f, 140f) to fullList,
+            SizeF(270f, 140f) to fullList,
+            SizeF(340f, 140f) to fullList,
+            SizeF(200f, columnHeight) to fullList,
+            SizeF(200f, roomyHeight) to fullList,
+        )
+        val rings = active.map(::drawRing)
         for (count in 2..6) {
             sizes[SizeF(count * 58f - 6, 50f)] = strip(states, rings, count)
         }
@@ -107,10 +129,7 @@ class WidgetViews(private val context: Context) {
         val layout = if (isSmall) R.layout.widget_row_small else R.layout.widget_row
         return RemoteViews(context.packageName, layout).apply {
             setTextViewText(R.id.name, state.habit.name)
-            setImageViewResource(
-                R.id.check,
-                if (state.isLoggedToday) R.drawable.widget_check_on else R.drawable.widget_check_off,
-            )
+            setImageViewResource(R.id.check, checkIcon(state))
             setContentDescription(R.id.check, describe(state))
             setOnClickFillInIntent(R.id.row, HabitWidgets.toggleFillIn(state.habit.id))
             if (!isSmall) {
@@ -124,6 +143,52 @@ class WidgetViews(private val context: Context) {
             }
         }
     }
+
+    /** One column of checks that fills the height. With more room, they are larger */
+    private fun column(active: List<HabitState>, isRoomy: Boolean): RemoteViews =
+        RemoteViews(context.packageName, R.layout.widget_column).apply {
+            setOnClickPendingIntent(android.R.id.background, openApp())
+            removeAllViews(android.R.id.background)
+            for (state in active) {
+                val item = columnItem(state).apply {
+                    if (isRoomy) {
+                        setViewLayoutWidth(R.id.check, 42f, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.check, 42f, TypedValue.COMPLEX_UNIT_DIP)
+                        setTextViewTextSize(R.id.name, TypedValue.COMPLEX_UNIT_SP, 12f)
+                    }
+                    setOnClickPendingIntent(R.id.item, toggleOrOpen(state))
+                }
+                addView(android.R.id.background, item)
+            }
+        }
+
+    /** One column of checks that scrolls, for a height that is too small for all */
+    private fun columnScroll(active: List<HabitState>): RemoteViews {
+        val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true)
+        active.forEachIndexed { i, state ->
+            val item = columnItem(state).apply {
+                // The layout height is 0, which only works in the full column
+                setViewLayoutHeight(R.id.item, COLUMN_ITEM_HEIGHT, TypedValue.COMPLEX_UNIT_DIP)
+                setOnClickFillInIntent(R.id.item, HabitWidgets.toggleFillIn(state.habit.id))
+            }
+            items.addItem(i.toLong(), item)
+        }
+        return RemoteViews(context.packageName, R.layout.widget_column_scroll).apply {
+            setRemoteAdapter(R.id.list, items.build())
+            setPendingIntentTemplate(R.id.list, rowTemplate())
+            setOnClickPendingIntent(android.R.id.background, openApp())
+        }
+    }
+
+    private fun columnItem(state: HabitState): RemoteViews =
+        RemoteViews(context.packageName, R.layout.widget_column_item).apply {
+            setTextViewText(R.id.name, state.habit.name)
+            setImageViewResource(R.id.check, checkIcon(state))
+            setContentDescription(R.id.check, describe(state))
+        }
+
+    private fun checkIcon(state: HabitState): Int =
+        if (state.isLoggedToday) R.drawable.widget_check_on else R.drawable.widget_check_off
 
     private fun strip(
         states: List<HabitState>,

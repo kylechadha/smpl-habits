@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_list_name">All habits</string>
-    <string name="widget_list_description">See and log every habit. Make it one row high for a strip of rings.</string>
+    <string name="widget_list_description">See and log every habit. Make it one row high for rings, or one column wide for a column of checks.</string>
     <string name="widget_habit_name">One habit</string>
     <string name="widget_habit_description">The health of one habit. Tap the ring to log today.</string>
     <string name="widget_signed_out">Open Smpl to sign in</string>

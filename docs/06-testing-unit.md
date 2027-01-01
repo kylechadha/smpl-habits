@@ -39,6 +39,8 @@ flutter run -t integration_test/demo_main.dart -d emulator-5554
 
 If a widget starts the demo app first, the demo app shows an empty screen. Firestore cannot change to the emulator after the widget uses it. Run `adb shell am force-stop com.smpltracker.smpl_tracker` and open the app again. The real app does not change the settings, so it does not have this problem.
 
+Test widget taps in airplane mode. When a widget starts the process, it writes to the real Google servers with the demo project, and they reject the log.
+
 ## Not Covered
 
 Test these by hand: the home screen widgets, drag to reorder, and Google Sign-In. See [Manual Testing](07-testing-manual.md).
