@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Paint
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
@@ -19,7 +20,10 @@ import java.util.Locale
 import kotlin.math.max
 
 /** The smallest height of a check and a name of two lines, in dp */
-private const val COLUMN_ITEM_HEIGHT = 60f
+private const val COLUMN_ITEM_HEIGHT = 64f
+
+/** The space for a name in the narrowest column of a phone, in dp */
+private const val COLUMN_TEXT_WIDTH = 58f
 
 /**
  * Builds the widget layouts. Each widget sends one layout for each size. The
@@ -149,12 +153,12 @@ class WidgetViews(private val context: Context) {
         RemoteViews(context.packageName, R.layout.widget_column).apply {
             setOnClickPendingIntent(android.R.id.background, openApp())
             removeAllViews(android.R.id.background)
+            val textSize = columnTextSize(active, if (isRoomy) 14f else 11f)
             for (state in active) {
-                val item = columnItem(state).apply {
+                val item = columnItem(state, textSize).apply {
                     if (isRoomy) {
                         setViewLayoutWidth(R.id.check, 42f, TypedValue.COMPLEX_UNIT_DIP)
                         setViewLayoutHeight(R.id.check, 42f, TypedValue.COMPLEX_UNIT_DIP)
-                        setTextViewTextSize(R.id.name, TypedValue.COMPLEX_UNIT_SP, 12f)
                     }
                     setOnClickPendingIntent(R.id.item, toggleOrOpen(state))
                 }
@@ -165,8 +169,9 @@ class WidgetViews(private val context: Context) {
     /** One column of checks that scrolls, for a height that is too small for all */
     private fun columnScroll(active: List<HabitState>): RemoteViews {
         val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true)
+        val textSize = columnTextSize(active, 11f)
         active.forEachIndexed { i, state ->
-            val item = columnItem(state).apply {
+            val item = columnItem(state, textSize).apply {
                 // The layout height is 0, which only works in the full column
                 setViewLayoutHeight(R.id.item, COLUMN_ITEM_HEIGHT, TypedValue.COMPLEX_UNIT_DIP)
                 setOnClickFillInIntent(R.id.item, HabitWidgets.toggleFillIn(state.habit.id))
@@ -180,9 +185,22 @@ class WidgetViews(private val context: Context) {
         }
     }
 
-    private fun columnItem(state: HabitState): RemoteViews =
+    /**
+     * The largest text size, in dp, at which every word fits in one line. It
+     * starts from the font size that the user chose, up to [largest].
+     */
+    private fun columnTextSize(active: List<HabitState>, largest: Float): Float {
+        val paint = Paint().apply { textSize = 100f }
+        val longest = active.flatMap { it.habit.name.split(" ") }
+            .maxOfOrNull { paint.measureText(it) / 100 } ?: 1f
+        val chosen = 11f * context.resources.configuration.fontScale
+        return minOf(chosen, largest, COLUMN_TEXT_WIDTH / longest).coerceAtLeast(8f)
+    }
+
+    private fun columnItem(state: HabitState, textSize: Float): RemoteViews =
         RemoteViews(context.packageName, R.layout.widget_column_item).apply {
             setTextViewText(R.id.name, state.habit.name)
+            setTextViewTextSize(R.id.name, TypedValue.COMPLEX_UNIT_DIP, textSize)
             setImageViewResource(R.id.check, checkIcon(state))
             setContentDescription(R.id.check, describe(state))
         }

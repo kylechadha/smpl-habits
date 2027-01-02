@@ -7,7 +7,7 @@
     android:layout_weight="1"
     android:gravity="center"
     android:orientation="vertical"
-    android:paddingHorizontal="3dp">
+    android:paddingHorizontal="2dp">
 
     <ImageView
         android:id="@+id/check"
@@ -25,5 +25,5 @@
         android:lineSpacingMultiplier="0.9"
         android:maxLines="2"
         android:textColor="@color/widget_text"
-        android:textSize="10sp" />
+        android:textSize="11dp" />
 </LinearLayout>
